@@ -710,8 +710,8 @@ paths:
       description: |
         The image's file and its note in the document go together, and the bytes leave the owner's usage. Answered
         with 204 also when the image is not there, so a retry after a crash is safe. The owner needs this to rekey
-        a document whose members were removed: the images stored under the old document key are deleted before the
-        updates are replaced by a snapshot under a new one.
+        a document whose members were removed: once the images are stored again under the new document key and the
+        snapshot under it replaced the updates, the copies under the old key are deleted.
       responses:
         "204": { description: "Deleted, or not there" }
         "400": { description: Not an image id. }
