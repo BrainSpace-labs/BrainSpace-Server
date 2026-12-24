@@ -643,33 +643,136 @@ func TestOwnersDeleteAnImage(t *testing.T) {
 	}
 }
 
-func TestAnInterruptedDeleteOfAnImage(t *testing.T) {
+func TestFilesOfDeletedImagesAreRemovedLater(t *testing.T) {
 	for name, database := range databases(t) {
 		t.Run(name, func(t *testing.T) {
 			f := start(t, database, nil)
 			f.addUser("ada", "password of ada")
 			ada := f.signIn("ada", "password of ada")
-			path := "/docs/" + deck + "/media/" + fmt.Sprintf("%064x", 1)
+			id := fmt.Sprintf("%064x", 1)
+			path := "/docs/" + deck + "/media/" + id
 			ada.expect(204, "PUT", path, []byte("image bytes"))
 			doc, err := f.store.Doc(t.Context(), f.userID("ada"), deck)
 			if err != nil {
 				t.Fatal(err)
 			}
+			file := f.srv.mediaPath(doc, id)
 			// as a server that stopped before it removed the file
-			if err := f.store.DeleteMedia(t.Context(), doc, filepath.Base(path)); err != nil {
+			interrupted := func() {
+				t.Helper()
+				if err := f.store.DeleteMedia(t.Context(), doc, id); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := os.Stat(file); err != nil {
+					t.Fatal(err)
+				}
+				if left := f.leftImageFiles(); len(left) != 1 || left[0].DocPK != doc.PK || left[0].MediaID != id {
+					t.Fatalf("the file left is not noted: %+v", left)
+				}
+				ada.expect(404, "GET", path, nil)
+			}
+			removed := func() {
+				t.Helper()
+				if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("the file: %v", err)
+				}
+				if left := f.leftImageFiles(); len(left) != 0 {
+					t.Fatalf("still noted: %+v", left)
+				}
+			}
+
+			interrupted()
+			if err := f.srv.removeLeftImageFiles(t.Context()); err != nil {
 				t.Fatal(err)
 			}
-			file := f.srv.mediaPath(doc, filepath.Base(path))
-			if _, err := os.Stat(file); err != nil {
-				t.Fatal(err)
-			}
-			ada.expect(404, "GET", path, nil)
-			ada.expect(204, "DELETE", path, nil)
-			if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) {
-				t.Fatalf("the file after the retry: %v", err)
-			}
+			removed()
+
 			ada.expect(204, "PUT", path, []byte("image bytes"))
-			ada.expect(200, "GET", path, nil)
+			interrupted()
+			ada.expect(204, "DELETE", path, nil)
+			removed()
+
+			ada.expect(204, "PUT", path, []byte("image bytes"))
+			interrupted()
+			ada.expect(204, "PUT", path, []byte("uploaded again"))
+			if err := f.srv.removeLeftImageFiles(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if got := string(ada.expect(200, "GET", path, nil)); got != "uploaded again" {
+				t.Fatalf("the image uploaded again: %q", got)
+			}
+			if left := f.leftImageFiles(); len(left) != 0 {
+				t.Fatalf("noted although uploaded again: %+v", left)
+			}
+
+			interrupted()
+			if _, err := DeleteAccount(t.Context(), f.store, f.cfg.DataDir, f.userID("ada")); err != nil {
+				t.Fatal(err)
+			}
+			removed()
 		})
 	}
+}
+
+func TestAnImageFileThatCannotBeRemovedIsTriedAgain(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root removes the file in spite of the folder's permissions")
+	}
+	for name, database := range databases(t) {
+		t.Run(name, func(t *testing.T) {
+			f := start(t, database, nil)
+			f.addUser("ada", "password of ada")
+			ada := f.signIn("ada", "password of ada")
+			id := fmt.Sprintf("%064x", 1)
+			path := "/docs/" + deck + "/media/" + id
+			ada.expect(204, "PUT", path, []byte("image bytes"))
+			doc, err := f.store.Doc(t.Context(), f.userID("ada"), deck)
+			if err != nil {
+				t.Fatal(err)
+			}
+			file := f.srv.mediaPath(doc, id)
+			folder := filepath.Dir(file)
+			if err := os.Chmod(folder, 0o500); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(folder, 0o750) })
+
+			ada.expect(204, "DELETE", path, nil)
+			ada.expect(404, "GET", path, nil)
+			if used, err := f.store.Usage(t.Context(), f.userID("ada")); err != nil || used != 0 {
+				t.Fatalf("used after the delete: %d %v", used, err)
+			}
+			if left := f.leftImageFiles(); len(left) != 1 || left[0].Attempts != 1 || left[0].LastError == "" {
+				t.Fatalf("after the first try: %+v", left)
+			}
+			if err := f.srv.removeLeftImageFiles(t.Context()); err == nil {
+				t.Fatal("trying again while the folder is still read-only does not fail")
+			}
+			if left := f.leftImageFiles(); len(left) != 1 || left[0].Attempts != 2 {
+				t.Fatalf("after the second try: %+v", left)
+			}
+
+			if err := os.Chmod(folder, 0o750); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.srv.removeLeftImageFiles(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("the file after the last try: %v", err)
+			}
+			if left := f.leftImageFiles(); len(left) != 0 {
+				t.Fatalf("still noted: %+v", left)
+			}
+		})
+	}
+}
+
+func (f *fixture) leftImageFiles() []store.MediaFileCleanup {
+	f.t.Helper()
+	left, err := f.store.MediaFileCleanups(f.t.Context())
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return left
 }

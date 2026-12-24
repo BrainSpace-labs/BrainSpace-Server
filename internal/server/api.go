@@ -535,8 +535,8 @@ func (s *Server) getMedia(w http.ResponseWriter, r *http.Request, user *store.Us
 		fail(w, http.StatusBadRequest, "not an image id")
 		return
 	}
-	// a delete that was interrupted may have left the file of an image the document no longer has
-	if have, err := s.store.HasMedia(r.Context(), doc, id); err != nil {
+	// the file of a deleted image may still wait for its removal
+	if have, err := s.store.HasMedia(r.Context(), doc.PK, id); err != nil {
 		s.failStore(w, err)
 		return
 	} else if !have {
@@ -570,7 +570,7 @@ func (s *Server) putMedia(w http.ResponseWriter, r *http.Request, user *store.Us
 	if doc == nil {
 		return
 	}
-	if have, err := s.store.HasMedia(r.Context(), doc, id); err != nil || have {
+	if have, err := s.store.HasMedia(r.Context(), doc.PK, id); err != nil || have {
 		s.storedAlready(w, err)
 		return
 	}
@@ -584,7 +584,7 @@ func (s *Server) putMedia(w http.ResponseWriter, r *http.Request, user *store.Us
 			return
 		} else if full {
 			// a parallel upload of the same image may have filled the storage with it
-			if have, err := s.store.HasMedia(r.Context(), doc, id); err != nil || have {
+			if have, err := s.store.HasMedia(r.Context(), doc.PK, id); err != nil || have {
 				s.storedAlready(w, err)
 			} else {
 				storageFull(w)
@@ -632,7 +632,7 @@ func (s *Server) putMedia(w http.ResponseWriter, r *http.Request, user *store.Us
 func (s *Server) place(ctx context.Context, doc *store.Doc, id, temporary string, size int64) (bool, error) {
 	path := s.mediaPath(doc, id)
 	defer s.placing.lock(path)()
-	if have, err := s.store.HasMedia(ctx, doc, id); err != nil || have {
+	if have, err := s.store.HasMedia(ctx, doc.PK, id); err != nil || have {
 		return false, err
 	}
 	if err := os.Rename(temporary, path); err != nil {
@@ -687,9 +687,9 @@ func (s *Server) receive(w http.ResponseWriter, r *http.Request, path string) (s
 	return file.Name(), size, true
 }
 
-// deleteMedia removes a stored image: its file and its note go together and the owner's usage is freed. Only the
-// owner may, since the rekey that needs it is driven by them. An image that is not there answers 204 as well, so a
-// retry after a crash is safe.
+// deleteMedia removes a stored image and frees the owner's usage. Only the owner may, since the rekey that needs it
+// is driven by them. An image that is not there answers 204 as well, so a retry is safe. So does one whose file cannot
+// be removed now: it is deleted for everyone, and RemoveLeftImages goes on trying to remove the file.
 func (s *Server) deleteMedia(w http.ResponseWriter, r *http.Request, user *store.User) {
 	doc := s.doc(w, r, user, false)
 	if doc == nil {
@@ -714,11 +714,45 @@ func (s *Server) deleteMedia(w http.ResponseWriter, r *http.Request, user *store
 		s.failStore(w, err)
 		return
 	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		s.failStore(w, err)
-		return
+	if err := s.removeImageFile(context.WithoutCancel(r.Context()), doc.PK, id); err != nil {
+		s.log.Error("a deleted image is not cleaned up yet; it is noted in media_file_cleanup and tried again later", "err", err)
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// removeImageFile removes the file of a deleted image and then its note in media_file_cleanup. The caller holds the
+// lock of the image's path.
+func (s *Server) removeImageFile(ctx context.Context, docPK int64, id string) error {
+	path := filepath.Join(mediaDir(s.cfg.DataDir, docPK), id)
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return errors.Join(fmt.Errorf("a deleted image is left on the disk: %w", err),
+			s.store.MediaFileCleanupFailed(ctx, docPK, id, err.Error()))
+	}
+	return s.store.MediaFileCleaned(ctx, docPK, id)
+}
+
+// removeLeftImageFiles tries again to remove the files of deleted images that are still on the disk.
+func (s *Server) removeLeftImageFiles(ctx context.Context) error {
+	left, err := s.store.MediaFileCleanups(ctx)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, c := range left {
+		errs = append(errs, s.removeLeftImageFile(ctx, c.DocPK, c.MediaID))
+	}
+	return errors.Join(errs...)
+}
+
+func (s *Server) removeLeftImageFile(ctx context.Context, docPK int64, id string) error {
+	defer s.placing.lock(filepath.Join(mediaDir(s.cfg.DataDir, docPK), id))()
+	// uploaded again since the delete: the file is the new image's
+	if have, err := s.store.HasMedia(ctx, docPK, id); err != nil {
+		return err
+	} else if have {
+		return s.store.MediaFileCleaned(ctx, docPK, id)
+	}
+	return s.removeImageFile(ctx, docPK, id)
 }
 
 func notImageOwner(w http.ResponseWriter) {
