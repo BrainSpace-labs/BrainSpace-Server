@@ -784,15 +784,60 @@ func (s *Server) getMembers(w http.ResponseWriter, r *http.Request, user *store.
 		Name  string `json:"name"`
 		Role  string `json:"role"`
 		State string `json:"state"`
+		Proof string `json:"proof,omitempty"`
 	}
 	out := []entry{}
 	for _, m := range members {
-		out = append(out, entry{Name: m.Name, Role: m.Role, State: "member"})
+		if doc.Role != "owner" {
+			m.Proof = ""
+		}
+		out = append(out, entry{Name: m.Name, Role: m.Role, State: "member", Proof: m.Proof})
 	}
 	for _, m := range invited {
-		out = append(out, entry{Name: m.Name, Role: m.Role, State: "invited"})
+		out = append(out, entry{Name: m.Name, Role: m.Role, State: "invited", Proof: m.Proof})
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+var memberProofPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
+
+const badMemberProof = "the member proof must be 16 to 128 characters of base64url"
+
+// putMemberProof stores the proof the owner's app made for a member or someone invited, which GET members hands back
+// to the owner. The server cannot check it: it is made with a key of the document.
+func (s *Server) putMemberProof(w http.ResponseWriter, r *http.Request, user *store.User) {
+	doc := s.doc(w, r, user, false)
+	if doc == nil {
+		return
+	}
+	if doc.Role != "owner" {
+		fail(w, http.StatusForbidden, "only the owner stores proofs for members")
+		return
+	}
+	data, ok := readBody(w, r, maxKeysBytes)
+	if !ok {
+		return
+	}
+	var body struct {
+		Proof string `json:"proof"`
+	}
+	if err := json.Unmarshal(data, &body); err != nil || !memberProofPattern.MatchString(body.Proof) {
+		fail(w, http.StatusBadRequest, badMemberProof)
+		return
+	}
+	other, ok := s.lookUp(w, r, user)
+	if !ok {
+		return
+	}
+	if other == nil {
+		fail(w, http.StatusNotFound, "not found")
+		return
+	}
+	if err := s.store.SetMemberProof(r.Context(), doc, other.ID, body.Proof); err != nil {
+		s.failStore(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // docKeys decodes the wrapped keys of a request; it answers itself when one is not valid.

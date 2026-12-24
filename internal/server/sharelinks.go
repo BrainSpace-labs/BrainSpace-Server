@@ -196,11 +196,16 @@ func (s *Server) joinLink(w http.ResponseWriter, r *http.Request, user *store.Us
 		return
 	}
 	var body struct {
-		Proof string    `json:"proof"`
-		Keys  []wireKey `json:"keys"`
+		Proof       string    `json:"proof"`
+		Keys        []wireKey `json:"keys"`
+		MemberProof string    `json:"memberProof"`
 	}
 	if err := json.Unmarshal(data, &body); err != nil {
 		fail(w, http.StatusBadRequest, "the body must be JSON with proof and keys")
+		return
+	}
+	if body.MemberProof != "" && !memberProofPattern.MatchString(body.MemberProof) {
+		fail(w, http.StatusBadRequest, badMemberProof)
 		return
 	}
 	keys, ok := docKeys(w, body.Keys)
@@ -212,7 +217,7 @@ func (s *Server) joinLink(w http.ResponseWriter, r *http.Request, user *store.Us
 		return
 	}
 	id := r.PathValue("id")
-	link, joined, err := s.store.Join(r.Context(), id, hashToken(body.Proof), user, keys)
+	link, joined, err := s.store.Join(r.Context(), id, hashToken(body.Proof), user, keys, body.MemberProof)
 	if errors.Is(err, store.ErrNotFound) {
 		linkGone(w)
 		return

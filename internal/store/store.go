@@ -406,6 +406,10 @@ CREATE TABLE doc_links (
   uses_left  BIGINT           -- NULL: any number
 );
 CREATE INDEX doc_links_doc ON doc_links (doc_pk);
+`, `
+-- what an app stores with a member so that the owner's app can tell they were let in. The server cannot check it
+ALTER TABLE doc_members ADD COLUMN proof TEXT NOT NULL DEFAULT '';
+ALTER TABLE doc_invitations ADD COLUMN proof TEXT NOT NULL DEFAULT '';
 `}
 
 func (s *Store) migrate(ctx context.Context) error {
@@ -2169,11 +2173,13 @@ type Member struct {
 	UserID int64
 	Name   string
 	Role   string
+	// Proof is what an app stored with the member, empty for none; see SetMemberProof.
+	Proof string
 }
 
 // Members lists who has the document.
 func (s *Store) Members(ctx context.Context, doc *Doc) ([]Member, error) {
-	rows, err := s.db.QueryContext(ctx, s.q(`SELECT u.id, u.name, m.role FROM doc_members m JOIN users u ON u.id = m.user_id WHERE m.doc_pk = ? ORDER BY m.role = 'owner' DESC, u.name`), doc.PK)
+	rows, err := s.db.QueryContext(ctx, s.q(`SELECT u.id, u.name, m.role, m.proof FROM doc_members m JOIN users u ON u.id = m.user_id WHERE m.doc_pk = ? ORDER BY m.role = 'owner' DESC, u.name`), doc.PK)
 	if err != nil {
 		return nil, err
 	}
@@ -2181,7 +2187,7 @@ func (s *Store) Members(ctx context.Context, doc *Doc) ([]Member, error) {
 	out := []Member{}
 	for rows.Next() {
 		var m Member
-		if err := rows.Scan(&m.UserID, &m.Name, &m.Role); err != nil {
+		if err := rows.Scan(&m.UserID, &m.Name, &m.Role, &m.Proof); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
@@ -2230,6 +2236,25 @@ func (s *Store) putDocKeys(ctx context.Context, tx queryer, docPK, userID int64,
 		}
 	}
 	return nil
+}
+
+// SetMemberProof stores the proof of a member or of someone invited, in place of the one before. An app makes it
+// from a key of the document, which the server does not have. ErrNotFound when the user is neither.
+func (s *Store) SetMemberProof(ctx context.Context, doc *Doc, userID int64, proof string) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		if err := s.lockDoc(ctx, tx, doc.PK); err != nil {
+			return err
+		}
+		members, err := s.exec(ctx, tx, `UPDATE doc_members SET proof = ? WHERE doc_pk = ? AND user_id = ?`, proof, doc.PK, userID)
+		if err != nil {
+			return err
+		}
+		invited, err := s.exec(ctx, tx, `UPDATE doc_invitations SET proof = ? WHERE doc_pk = ? AND user_id = ?`, proof, doc.PK, userID)
+		if err == nil && members+invited == 0 {
+			return ErrNotFound
+		}
+		return err
+	})
 }
 
 // IsMember tells whether the user is a member of the document, its owner included.
@@ -2369,17 +2394,14 @@ func (s *Store) Accept(ctx context.Context, i *Invitation, userID int64, default
 		if taken > 0 {
 			return ErrConflict
 		}
-		n, err := s.exec(ctx, tx, `DELETE FROM doc_invitations WHERE doc_pk = ? AND user_id = ?`, i.DocPK, userID)
-		if err != nil {
-			return err
-		}
-		if n == 0 {
-			return ErrNotFound
+		var proof string
+		if err := s.row(ctx, tx, `DELETE FROM doc_invitations WHERE doc_pk = ? AND user_id = ? RETURNING proof`, i.DocPK, userID).Scan(&proof); err != nil {
+			return notFound(err)
 		}
 		if i.Role == "owner" {
 			return s.transferOwner(ctx, tx, i, userID, defaultQuota)
 		}
-		_, err = s.exec(ctx, tx, `INSERT INTO doc_members (doc_pk, user_id, doc_id, role) VALUES (?, ?, ?, ?)`, i.DocPK, userID, i.DocID, i.Role)
+		_, err := s.exec(ctx, tx, `INSERT INTO doc_members (doc_pk, user_id, doc_id, role, proof) VALUES (?, ?, ?, ?, ?)`, i.DocPK, userID, i.DocID, i.Role, proof)
 		return err
 	})
 }
@@ -2458,7 +2480,7 @@ func (s *Store) Uninvite(ctx context.Context, docPK, userID int64) error {
 
 // Invited lists who has an invitation to the document and has not answered yet.
 func (s *Store) Invited(ctx context.Context, doc *Doc) ([]Member, error) {
-	rows, err := s.db.QueryContext(ctx, s.q(`SELECT u.id, u.name, i.role FROM doc_invitations i JOIN users u ON u.id = i.user_id WHERE i.doc_pk = ? ORDER BY u.name`), doc.PK)
+	rows, err := s.db.QueryContext(ctx, s.q(`SELECT u.id, u.name, i.role, i.proof FROM doc_invitations i JOIN users u ON u.id = i.user_id WHERE i.doc_pk = ? ORDER BY u.name`), doc.PK)
 	if err != nil {
 		return nil, err
 	}
@@ -2466,7 +2488,7 @@ func (s *Store) Invited(ctx context.Context, doc *Doc) ([]Member, error) {
 	out := []Member{}
 	for rows.Next() {
 		var m Member
-		if err := rows.Scan(&m.UserID, &m.Name, &m.Role); err != nil {
+		if err := rows.Scan(&m.UserID, &m.Name, &m.Role, &m.Proof); err != nil {
 			return nil, err
 		}
 		out = append(out, m)

@@ -197,12 +197,13 @@ func (s *Store) blockedBetween(ctx context.Context, db queryer, user *User, othe
 		OR (user_id = ? AND (blocked_id = ? OR (blocked_id IS NULL AND name = ?)))`, user.ID, otherID, otherName, otherID, user.ID, user.Name)
 }
 
-// Join makes the user a member through a link, with the document's keys wrapped for them, and takes one of the
+// Join makes the user a member through a link, with the document's keys wrapped for them and the memberProof their
+// app made (empty for none; one given again replaces the one before), and takes one of the
 // link's uses. It returns the role they have now and whether they were no member before. A member keeps their role,
 // takes no use and only gets the keys they lack. An open invitation to the document ends; when it offered write,
 // they get that. Errors: ErrNotFound as OpenLink, ErrConflict when the user has another document of that id,
 // ErrKeysOutdated when the keys lack the document's newest.
-func (s *Store) Join(ctx context.Context, id, proofHash string, user *User, keys []DocKey) (link *OpenedLink, joined bool, err error) {
+func (s *Store) Join(ctx context.Context, id, proofHash string, user *User, keys []DocKey, memberProof string) (link *OpenedLink, joined bool, err error) {
 	err = s.tx(ctx, func(tx *sql.Tx) error {
 		joined = false
 		if link, err = s.openLink(ctx, tx, id, proofHash, user); err != nil {
@@ -220,6 +221,11 @@ func (s *Store) Join(ctx context.Context, id, proofHash string, user *User, keys
 			return err
 		}
 		if link.MemberRole != "" {
+			if memberProof != "" {
+				if _, err := s.exec(ctx, tx, `UPDATE doc_members SET proof = ? WHERE doc_pk = ? AND user_id = ?`, memberProof, link.Doc.PK, user.ID); err != nil {
+					return err
+				}
+			}
 			return s.addMissingKeys(ctx, tx, link.Doc.PK, user.ID, known, keys)
 		}
 		if taken, err := s.exists(ctx, tx, `SELECT 1 FROM doc_members WHERE user_id = ? AND doc_id = ?`, user.ID, link.Doc.ID); err != nil {
@@ -242,7 +248,7 @@ func (s *Store) Join(ctx context.Context, id, proofHash string, user *User, keys
 		if link.MemberRole, err = s.roleOnJoining(ctx, tx, link.Doc.PK, user.ID, link.Role); err != nil {
 			return err
 		}
-		if _, err := s.exec(ctx, tx, `INSERT INTO doc_members (doc_pk, user_id, doc_id, role) VALUES (?, ?, ?, ?)`, link.Doc.PK, user.ID, link.Doc.ID, link.MemberRole); err != nil {
+		if _, err := s.exec(ctx, tx, `INSERT INTO doc_members (doc_pk, user_id, doc_id, role, proof) VALUES (?, ?, ?, ?, ?)`, link.Doc.PK, user.ID, link.Doc.ID, link.MemberRole, memberProof); err != nil {
 			return err
 		}
 		joined = true

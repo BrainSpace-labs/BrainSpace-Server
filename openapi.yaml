@@ -54,6 +54,12 @@ components:
     Role:
       type: string
       enum: [owner, write, read]
+    MemberProof:
+      type: string
+      pattern: "^[A-Za-z0-9_-]{16,128}$"
+      description: |
+        Made by an app with a key of the document over the document, the member's name and their public key. This
+        server cannot check it.
     WrappedKey:
       type: object
       properties:
@@ -286,7 +292,11 @@ paths:
                       `d-<uuid>` is. An app that does not know them ignores them in `/api/v1/docs`.
                       `share-links`: links that make whoever has them a member (`/api/v1/docs/{doc}/links`,
                       `/api/v1/links/{id}`) and the page `/join/{id}` for a browser.
-                    examples: [[share, events, snapshot-owner, oidc-pkce, logout-all, clients, events-ticket, presence, account, sessions, collab, write-limits, login-hint, oidc-available, identities, roles, transfer-ownership, backchannel-logout, account-data, registration-mode, display-name, deletion-delay, invitation-name, shared-spaces, share-links, web]]
+                      `member-proof`: a member carries a proof their app made while joining through a share link, or
+                      the owner's app (`PUT /api/v1/docs/{doc}/members/{name}/proof`), which the owner's app reads
+                      with the members. It is made with a key of the document, so this server can neither make nor
+                      check one: the app gives new keys only to members whose proof is right.
+                    examples: [[share, events, snapshot-owner, oidc-pkce, logout-all, clients, events-ticket, presence, account, sessions, collab, write-limits, login-hint, oidc-available, identities, roles, transfer-ownership, backchannel-logout, account-data, registration-mode, display-name, deletion-delay, invitation-name, shared-spaces, share-links, member-proof, web]]
                   maxUploadBytes: { type: integer }
                   accountDeletionDays:
                     type: integer
@@ -756,7 +766,7 @@ paths:
     get:
       summary: Who has the document
       responses:
-        "200": { description: "The owner first, then members, and for the owner the people invited who have not answered.", content: { application/json: { schema: { type: array, items: { type: object, properties: { name: { type: string }, role: { $ref: "#/components/schemas/Role" }, state: { enum: [member, invited], description: With `collab`. } } } } } } }
+        "200": { description: "The owner first, then members, and for the owner the people invited who have not answered.", content: { application/json: { schema: { type: array, items: { type: object, properties: { name: { type: string }, role: { $ref: "#/components/schemas/Role" }, state: { enum: [member, invited], description: With `collab`. }, proof: { type: string, description: "For the owner only: the member's proof, missing when there is none (feature `member-proof`)." } } } } } } }
   /api/v1/docs/{doc}/members/{name}:
     parameters:
       - { $ref: "#/components/parameters/doc" }
@@ -804,6 +814,29 @@ paths:
         "204": { description: Ended }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { description: "The document, no such user, or the user is not a member.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "429": { $ref: "#/components/responses/TooManyLookups" }
+  /api/v1/docs/{doc}/members/{name}/proof:
+    parameters:
+      - { $ref: "#/components/parameters/doc" }
+      - { name: name, in: path, required: true, schema: { type: string } }
+    put:
+      summary: Store the proof of a member or of someone invited (feature `member-proof`, owner only)
+      description: |
+        Replaces the proof from before. An invitation's proof stays with the member who accepts it. The server stores
+        it as it is; the owner's app makes one after it gave the document a new key.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [proof]
+              properties:
+                proof: { $ref: "#/components/schemas/MemberProof" }
+      responses:
+        "204": { description: Stored }
+        "400": { description: The proof is not 16 to 128 characters of base64url. }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { description: "The document, or the user is neither a member nor invited.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "429": { $ref: "#/components/responses/TooManyLookups" }
   /api/v1/docs/{doc}/owner:
     parameters:
@@ -927,6 +960,9 @@ paths:
               properties:
                 proof: { type: string }
                 keys: { type: array, items: { $ref: "#/components/schemas/WrappedKey" }, description: "The document's keys, wrapped by the app for the caller's own account. Keys the document's owner does not have are ignored." }
+                memberProof:
+                  allOf: [{ $ref: "#/components/schemas/MemberProof" }]
+                  description: The caller's proof that they had the link (feature `member-proof`). One sent when joining again replaces the one before.
       responses:
         "200":
           description: Joined
