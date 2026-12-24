@@ -13,7 +13,7 @@ import (
 
 var _ = must(pages.Parse(`
 {{define "invite"}}{{template "head" .}}
-<div {{card "header"}}><h1 {{card "title"}}>Create an account</h1><p {{card "description" "host"}}>You are invited to sync with {{.Host}}</p></div>
+<div {{card "header" "head"}}><span class="mark">{{icon "user-plus"}}</span><h1 {{card "title"}}>Create an account</h1><p {{card "description" "host"}}>You are invited to sync with {{.Host}}</p></div>
 <div {{card "content" "body"}}>
 {{template "error" .Error}}
 <form method="post" action="/invite" class="form-grid">

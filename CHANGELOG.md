@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- The administration page at `/admin` has the look of the app's settings, with icons and the sidebar of the account
+  site: the storage used, accounts, administrators and blocked or waiting accounts at the top; a list of the accounts
+  with a bar of the storage used against the quota, largest first (`?sort=name` and `?sort=sign-in` change the order);
+  the actions of an account in a menu; and a card each for invite links, adding an account, settings and the audit
+  log. Without JavaScript, as before.
+- The sign-in, account and invite pages take over the app's current colors and type and have icons too; the storage
+  page shows a bar. The icons are lucide's, with their license in `/licenses/third-party/lucide` of the image.
+
 ## 0.3.0 (2026-12-02)
 
 - The pages under `/account` are laid out like the app's settings view, without JavaScript: a sidebar lists the

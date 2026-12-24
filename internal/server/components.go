@@ -12,7 +12,7 @@ import (
 // button.module.css becomes .button-variant-outline) and serves them together as /assets/components.css. The
 // template functions below give an element the attributes the app's component of the same name gives it.
 
-var componentModules = []string{"shadcnBase", "button", "input", "alert", "badge", "card"}
+var componentModules = []string{"shadcnBase", "button", "input", "alert", "badge", "card", "dropdown-menu", "progress"}
 
 var componentsCSS = func() []byte {
 	var out bytes.Buffer
@@ -88,6 +88,7 @@ var componentVariants = map[string][]string{
 	"button size": {"default", "xs", "sm", "icon", "icon-xs", "icon-sm"},
 	"alert":       {"default", "destructive"},
 	"badge":       {"default", "secondary", "outline", "destructive"},
+	"menu item":   {"default", "destructive"},
 }
 
 func knownVariant(component, variant string) error {
@@ -108,6 +109,7 @@ func attrs(slot string, classes []string, extra ...string) template.HTMLAttr {
 }
 
 var componentFuncs = template.FuncMap{
+	"icon": icon,
 	// button gives a <button> or <a> the app's Button, with its variant and size and any classes of the page's own
 	"button": func(variant, size string, classes ...string) (template.HTMLAttr, error) {
 		if err := knownVariant("button", variant); err != nil {
@@ -141,6 +143,25 @@ var componentFuncs = template.FuncMap{
 			return "", err
 		}
 		return attrs("badge", []string{"badge-badge", "badge-variant-" + variant}, "data-variant", variant), nil
+	},
+	// menu gives a <details> menu the look of the app's DropdownMenu content and separator; menuItem gives its buttons
+	// the look of an item
+	"menu": func(part string) (template.HTMLAttr, error) {
+		switch part {
+		case "content", "separator":
+			return attrs("dropdown-menu-"+part, []string{"dropdown-menu-dropdownMenu" + strings.ToUpper(part[:1]) + part[1:]}), nil
+		}
+		return "", fmt.Errorf("the menu has no part %q", part)
+	},
+	"menuItem": func(variant string) (template.HTMLAttr, error) {
+		if err := knownVariant("menu item", variant); err != nil {
+			return "", err
+		}
+		return attrs("dropdown-menu-item", []string{"dropdown-menu-dropdownMenuItem"}, "data-variant", variant), nil
+	},
+	// progress is the app's Progress, for an <svg> that draws the bar
+	"progress": func() template.HTMLAttr {
+		return attrs("progress", []string{"progress-root"})
 	},
 	// card is the app's Card or one of its parts: header, title, description, action, content or footer
 	"card": func(part string, classes ...string) (template.HTMLAttr, error) {

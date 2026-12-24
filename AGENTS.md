@@ -31,6 +31,8 @@ end-to-end encrypted. See `README.md` and `docs/self-hosting.md`.
   the app's files (`assets/app.json` names the app commit). Update them with `scripts/update-assets.sh <app-ref>`, not
   by hand.
 - The pages build on the app's components as the app does: the template functions `button`, `input`, `alert`,
-  `badge` and `card` (`internal/server/components.go`) give an element the attributes the app's component gives it.
+  `badge`, `card`, `menu`, `menuItem` and `progress` (`internal/server/components.go`) give an element the attributes the app's component gives it.
   `pages.css` only lays the pages out; it does not restyle the components or set colors of its own.
+- `icon` puts a lucide icon into a page. `internal/server/assets/icons` holds the ones in use, unchanged from
+  `lucide-static` at the version of the app's `lucide-react`, with their license; add and remove files there with their use.
 - New dependencies must be MIT, BSD, ISC, Apache-2.0 or MPL-2.0 (the CI's license check).

@@ -1,0 +1,114 @@
+package server
+
+import (
+	"cmp"
+	"slices"
+	"strings"
+	"unicode"
+
+	"github.com/BrainSpace-app/BrainSpace-Server/internal/store"
+)
+
+// How the administration page lists the accounts: their order, the overview above them, and their avatars.
+
+const (
+	sortStorage = "storage"
+	sortName    = "name"
+	sortSignIn  = "sign-in"
+)
+
+// adminSort is one of the links that sort the accounts.
+type adminSort struct {
+	Label, Href string
+	On          bool
+}
+
+// accountSort reads the order from the address; anything unknown is the default, the largest storage first.
+func accountSort(value string) string {
+	if value == sortName || value == sortSignIn {
+		return value
+	}
+	return sortStorage
+}
+
+func sortLinks(current string) []adminSort {
+	return []adminSort{
+		{Label: "Storage", Href: "/admin#accounts", On: current == sortStorage},
+		{Label: "Name", Href: "/admin?sort=" + sortName + "#accounts", On: current == sortName},
+		{Label: "Last sign-in", Href: "/admin?sort=" + sortSignIn + "#accounts", On: current == sortSignIn},
+	}
+}
+
+// SortQuery keeps the order in the links to other pages of the audit log.
+func (p *adminPage) SortQuery(separator string) string {
+	if p.Sort == sortStorage || p.Sort == "" {
+		return ""
+	}
+	return separator + "sort=" + p.Sort
+}
+
+// sortAccounts orders the accounts, which come sorted by name: equal ones stay in that order.
+func sortAccounts(users []*store.User, usage map[int64]int64, by string) {
+	switch by {
+	case sortStorage:
+		slices.SortStableFunc(users, func(a, b *store.User) int { return cmp.Compare(usage[b.ID], usage[a.ID]) })
+	case sortSignIn:
+		slices.SortStableFunc(users, func(a, b *store.User) int { return b.LastSignIn.Compare(a.LastSignIn) })
+	}
+}
+
+// adminOverview is what the page counts at the top. Accounts that wait for approval count only as waiting.
+type adminOverview struct {
+	Used                               string
+	Accounts, Admins, Blocked, Waiting int
+}
+
+func overviewOf(users []*store.User, usage map[int64]int64) adminOverview {
+	var out adminOverview
+	var used int64
+	for _, u := range users {
+		used += usage[u.ID]
+		if u.Pending {
+			out.Waiting++
+			continue
+		}
+		out.Accounts++
+		if u.Role == store.RoleAdmin {
+			out.Admins++
+		}
+		if u.Disabled {
+			out.Blocked++
+		}
+	}
+	out.Used = humanBytes(used)
+	return out
+}
+
+// avatar stands in for a picture: initials on one of the tints of pages.css.
+type avatar struct {
+	Initials string
+	Tint     int64
+}
+
+const avatarTints = 5
+
+func avatarOf(u *store.User) avatar {
+	name := u.DisplayName
+	if name == "" {
+		name = u.Name
+	}
+	return avatar{Initials: initials(name), Tint: u.ID % avatarTints}
+}
+
+// initials takes the first letters of the first and the last word, or the first two of a single word.
+func initials(name string) string {
+	words := strings.FieldsFunc(name, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	if len(words) == 0 {
+		return "?"
+	}
+	letters := []rune(words[0])
+	if len(words) > 1 {
+		letters = []rune{letters[0], []rune(words[len(words)-1])[0]}
+	}
+	return strings.ToUpper(string(letters[:min(len(letters), 2)]))
+}

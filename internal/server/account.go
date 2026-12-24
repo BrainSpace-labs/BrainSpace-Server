@@ -33,11 +33,11 @@ var _ = must(pages.Parse(`
 {{template "error" .Error}}
 {{template "info" .Info}}
 <section {{card "" "section"}}>
-<div {{card "header" "sectionHeader"}}><h2 {{card "title" "sectionTitle"}}>Profile</h2></div>
+<div {{card "header" "sectionHeader"}}>{{icon "user"}}<h2 {{card "title" "sectionTitle"}}>Profile</h2></div>
 <div {{card "content" "sectionContent"}}>
 <form method="post" action="/account/name" class="setting">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
-  <div class="label"><label for="username">User name</label><p class="description">Others enter it to share a deck with you. The decks shared with you stay shared; people who share with you later need the new name.</p></div>
+  <div class="label"><label for="username">User name</label><p class="description">Others enter it to share a deck with you. Decks shared already stay shared.</p></div>
   <div class="controls"><input id="username" {{input}} name="username" autocomplete="nickname" autocapitalize="none" spellcheck="false" required value="{{.Name}}"><button {{button "outline" "default"}}>Change</button></div>
 </form>
 <form method="post" action="/account/display-name" class="setting">
@@ -53,7 +53,7 @@ var _ = must(pages.Parse(`
 </div>
 </section>
 <section {{card "" "section"}}>
-<div {{card "header" "sectionHeader"}}><h2 {{card "title" "sectionTitle"}}>Password</h2></div>
+<div {{card "header" "sectionHeader"}}>{{icon "key-round"}}<h2 {{card "title" "sectionTitle"}}>Password</h2></div>
 <div {{card "content" "sectionContent"}}>
 {{if .HasPassword}}
 <form method="post" action="/account/password" class="setting">
@@ -65,25 +65,25 @@ var _ = must(pages.Parse(`
 </div>
 </section>
 <section {{card "" "section"}}>
-<div {{card "header" "sectionHeader"}}><h2 {{card "title" "sectionTitle"}}>Your data</h2></div>
+<div {{card "header" "sectionHeader"}}>{{icon "hard-drive"}}<h2 {{card "title" "sectionTitle"}}>Your data</h2></div>
 <div {{card "content" "sectionContent"}}>
 <div class="setting">
   <div class="label"><p>Download everything</p><p class="description">Everything the server holds for your account, still encrypted, as one zip archive.</p></div>
-  <div class="controls"><a {{button "outline" "default"}} href="/account/export">Download</a></div>
+  <div class="controls"><a {{button "outline" "default"}} href="/account/export">{{icon "download"}}Download</a></div>
 </div>
 <div class="setting">
   <div class="label"><p>Delete the account</p><p class="description">Asks for the account password, and deletes your decks also for those you share them with.</p></div>
-  <div class="controls"><a {{button "destructive" "default"}} href="/account/delete">Delete</a></div>
+  <div class="controls"><a {{button "destructive" "default"}} href="/account/delete">{{icon "trash-2"}}Delete</a></div>
 </div>
 </div>
 </section>
 <section {{card "" "section"}}>
-<div {{card "header" "sectionHeader"}}><h2 {{card "title" "sectionTitle"}}>This browser</h2></div>
+<div {{card "header" "sectionHeader"}}>{{icon "globe"}}<h2 {{card "title" "sectionTitle"}}>This browser</h2></div>
 <div {{card "content" "sectionContent"}}>
 <form method="post" action="/account/logout" class="setting">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <div class="label"><p>Sign out</p><p class="description">Ends the sign-in of this browser on this server.</p></div>
-  <div class="controls"><button {{button "outline" "default"}} name="at" value="">Sign out</button>{{if .SignOutAt}}<button {{button "outline" "default"}} name="at" value="provider">Sign out at {{.SignOutAt}} too</button>{{end}}</div>
+  <div class="controls"><button {{button "outline" "default"}} name="at" value="">{{icon "log-out"}}Sign out</button>{{if .SignOutAt}}<button {{button "outline" "default"}} name="at" value="provider">Sign out at {{.SignOutAt}} too</button>{{end}}</div>
 </form>
 </div>
 </section>
