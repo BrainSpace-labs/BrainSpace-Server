@@ -444,6 +444,10 @@ because of its permissions) does not stop the deletion: it is noted in the table
 tries and the last error, logged as an error, and the server tries again when it starts and every hour, until the
 folder is gone. `SELECT * FROM media_cleanup` shows what is left; the folders are `media/<doc_pk>`.
 
+A single image the owner of a deck deletes is treated alike: it cannot be downloaded any more at once, and a file that
+cannot be removed is noted in the table `media_file_cleanup` and tried again when the server starts and every hour. The
+files are `media/<doc_pk>/<media_id>`.
+
 The account page at `/account` (sign in on the server's sign-in page) deletes the account too, at `/account/delete`
 after the account's password, and downloads everything the server holds for it at `/account/export`. An app gets
 both through the API (feature `account-data`): `DELETE /api/v1/account` with the account's password in the body
@@ -497,6 +501,10 @@ docker compose start server
 (The volume's name starts with the folder's name, here `brainspace-server_`; `docker volume ls` shows it.) A backup holds only
 encrypted content. Every device also has its user's full data, so a lost server loses no cards: set a new one up and
 connect the devices again.
+
+Deleting an image removes it from the server, not from the backups made before: there it stays, still end-to-end
+encrypted, until the backup itself is deleted, and restoring such a backup brings it back. Give backups a fixed
+retention period, for example 30 days, and delete older ones automatically, so deleted images disappear from them too.
 
 ## Update
 
