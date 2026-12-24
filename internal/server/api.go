@@ -696,7 +696,7 @@ func (s *Server) deleteMedia(w http.ResponseWriter, r *http.Request, user *store
 		return
 	}
 	if doc.Role != "owner" {
-		fail(w, http.StatusForbidden, "only the owner of a document deletes its images")
+		notImageOwner(w)
 		return
 	}
 	id := r.PathValue("id")
@@ -707,7 +707,10 @@ func (s *Server) deleteMedia(w http.ResponseWriter, r *http.Request, user *store
 	path := s.mediaPath(doc, id)
 	// uploads of one image take turns with the delete, so a retry never removes the file an upload is about to note
 	defer s.placing.lock(path)()
-	if err := s.store.DeleteMedia(r.Context(), doc, id); err != nil {
+	if err := s.store.DeleteMedia(r.Context(), doc, id); errors.Is(err, store.ErrNotOwner) {
+		notImageOwner(w)
+		return
+	} else if err != nil {
 		s.failStore(w, err)
 		return
 	}
@@ -716,6 +719,10 @@ func (s *Server) deleteMedia(w http.ResponseWriter, r *http.Request, user *store
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func notImageOwner(w http.ResponseWriter) {
+	fail(w, http.StatusForbidden, "only the owner of a document deletes its images")
 }
 
 // --- a document's keys and members ---

@@ -28,6 +28,9 @@ var ErrNotFound = errors.New("not found")
 // ErrConflict is returned when something exists already.
 var ErrConflict = errors.New("exists already")
 
+// ErrNotOwner is returned when the document has another owner by now.
+var ErrNotOwner = errors.New("not the owner")
+
 // ErrEmailTaken is returned when another account has the email address.
 var ErrEmailTaken = fmt.Errorf("%w: another account has this email address", ErrConflict)
 
@@ -2094,8 +2097,21 @@ func (s *Store) AddMedia(ctx context.Context, doc *Doc, id string, size, default
 }
 
 // DeleteMedia removes an image's note and frees its bytes in the owner's usage; one that is not there is no error.
+// ErrNotOwner when the document was transferred since doc was read.
 func (s *Store) DeleteMedia(ctx context.Context, doc *Doc, id string) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
+		query := `SELECT owner_id FROM docs WHERE pk = ?`
+		if s.postgres {
+			// a transfer waits until the image is gone; locked before the image, as deleting an account does
+			query += ` FOR NO KEY UPDATE`
+		}
+		var owner int64
+		if err := s.row(ctx, tx, query, doc.PK).Scan(&owner); err != nil {
+			return notFound(err)
+		}
+		if owner != doc.OwnerID {
+			return ErrNotOwner
+		}
 		var size int64
 		err := s.row(ctx, tx, `DELETE FROM media WHERE doc_pk = ? AND id = ? RETURNING bytes`, doc.PK, id).Scan(&size)
 		if errors.Is(err, sql.ErrNoRows) {
