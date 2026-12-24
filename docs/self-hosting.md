@@ -18,7 +18,7 @@ docker compose up -d
 docker compose exec server brainspace-sync user add ada ada@example.org   # asks for a password (at least 10 characters)
 ```
 
-Then, in BrainSpace: Settings › Sync › BrainSpace server, enter the address, sign in, and choose a sync password.
+Then, in BrainSpace: Settings › Sync › Sync server, enter the address, sign in, and choose a sync password.
 
 This runs one container with the built-in database (SQLite). Accounts, documents and images are in the volume `data`.
 The server runs its database migrations itself when it starts.
@@ -452,7 +452,7 @@ an older version ignores the table, but does not accept shared spaces.
 ### What you give the people who use it
 
 1. The server's address, your `PUBLIC_URL`, for example `https://sync.example.org`. They enter it in BrainSpace under
-   Settings › Sync › BrainSpace server.
+   Settings › Sync › Sync server.
 2. Their account: the user name and password, or the invite link, or which button to press on the sign-in page.
 3. That they choose a sync password of their own in the app, which nobody can reset, you included, and keep the
    recovery key.

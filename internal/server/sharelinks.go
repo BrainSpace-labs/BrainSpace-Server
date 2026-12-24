@@ -244,7 +244,7 @@ var _ = must(pages.Parse(`
 <p>You join in the BrainSpace app on your computer, not on this page.</p>
 <ol class="steps">
   <li>Install <a href="https://github.com/BrainSpace-app/BrainSpace/releases/latest" rel="noopener noreferrer">BrainSpace</a>, unless you have it.</li>
-  <li>In BrainSpace, open Settings › Sync › BrainSpace server, enter <code class="address">{{.Address}}</code> and sign in. Skip this if you are connected to this server already.</li>
+  <li>In BrainSpace, open Settings › Sync › Sync server, enter <code class="address">{{.Address}}</code> and sign in. Skip this if you are connected to this server already.</li>
   <li>Copy the whole link of this page from your browser's address bar, with the part after the <code>#</code>.</li>
   <li>In BrainSpace, choose <strong>Join a shared space…</strong> and paste the link.</li>
 </ol>

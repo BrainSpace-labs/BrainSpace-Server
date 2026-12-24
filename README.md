@@ -22,7 +22,7 @@ docker compose up -d
 docker compose exec server brainspace-sync user add ada ada@example.org
 ```
 
-Then, in BrainSpace: Settings › Sync › BrainSpace server, enter the address and sign in.
+Then, in BrainSpace: Settings › Sync › Sync server, enter the address and sign in.
 
 [docs/self-hosting.md](docs/self-hosting.md) explains HTTPS, Postgres, OpenID Connect, mail, limits, backups and
 updates. [openapi.yaml](openapi.yaml) describes the API.
