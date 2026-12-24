@@ -1853,6 +1853,24 @@ func (s *Store) Usage(ctx context.Context, userID int64) (int64, error) {
 	return n, err
 }
 
+// UsageByOwner is Usage of every user who owns documents, by the user's id.
+func (s *Store) UsageByOwner(ctx context.Context) (map[int64]int64, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT owner_id, COALESCE(SUM(bytes), 0) FROM docs GROUP BY owner_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]int64{}
+	for rows.Next() {
+		var owner, bytes int64
+		if err := rows.Scan(&owner, &bytes); err != nil {
+			return nil, err
+		}
+		out[owner] = bytes
+	}
+	return out, rows.Err()
+}
+
 // DeckSize is one of the account's own documents and what it holds.
 type DeckSize struct {
 	ID    string
