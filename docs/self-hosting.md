@@ -473,6 +473,13 @@ how to get an account here.
 - A link that is wrong, revoked, expired or used up always gets the same 404. An account that opens more than
   `RATE_LIMIT` of those a minute waits (429). Someone the owner blocked, or who blocked the owner, gets the 404 too, and
   so does everyone while the owner's account is disabled.
+- When the owner ends the sharing for everyone, their app first puts the content into the owner's own documents and
+  then deletes the space here (feature `doc-delete`): its updates, files, keys and links are gone and count for
+  nobody. The members keep their copies as an ordinary space. If a folder in `media/` cannot be removed, the server
+  tries again as after [deleting an account](#deleting-an-account).
+- The app gives new keys only to members who prove with a key of the space that they came through a link, or whom the
+  owner added (feature `member-proof`). The proofs are in the database, and you cannot make or check one: a member
+  added there by hand is shown to the owner as not confirmed and can read nothing new.
 - `INVITATIONS=required` does not concern links: someone who joins through one has agreed to it.
 - [The log](#the-log) has links made and revoked and who joined through which, by the link's id.
 
@@ -515,7 +522,7 @@ and their images, still end-to-end encrypted, which the app can import.
 The server logs sign-ins (with the way and the address), wrong passwords and the tries it refuses after them, refused
 sign-ins through a provider, new accounts (registered, through an invite link, or made through a provider), approvals,
 rejections and invite links made or withdrawn on the administration page, confirmed addresses, passwords set through a
-mail, the start, role changes and end of sharing, share links made, revoked and joined through, offered and transferred ownership, and deleted accounts (with wrong
+mail, the start, role changes and end of sharing, share links made, revoked and joined through, shared spaces deleted, offered and transferred ownership, and deleted accounts (with wrong
 passwords for a deletion and the shared decks it deleted). It also logs the changes made on the account and
 administration pages, linked and unlinked sign-in methods, devices signed out (also by a provider's back-channel logout,
 and the logout tokens it refuses), and refresh tokens that came back after they were used. What `brainspace-sync`

@@ -917,7 +917,7 @@ func (s *Store) SetDisabled(ctx context.Context, id int64, disabled bool) error 
 	})
 }
 
-// DeletedDoc is a document that went with its owner's account: PK locates its images on disk, Members and Invited
+// DeletedDoc is a document its owner deleted, alone or with the account: PK locates its images on disk, Members and Invited
 // are the other accounts that had it or an invitation to it, whose apps are told it is gone.
 type DeletedDoc struct {
 	PK               int64
@@ -1000,6 +1000,54 @@ func (s *Store) deleteUser(ctx context.Context, id int64, condition string, args
 		return nil, err
 	}
 	return docs, nil
+}
+
+// DeleteDoc deletes a document of the user with its updates, keys, links, invitations and memberships, for every
+// member, and returns it; the caller removes its images. ErrNotFound when the user does not own it any more.
+func (s *Store) DeleteDoc(ctx context.Context, doc *Doc, ownerID int64) (*DeletedDoc, error) {
+	deleted := &DeletedDoc{PK: doc.PK, ID: doc.ID}
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		if err := s.lockDoc(ctx, tx, doc.PK); err != nil {
+			return err
+		}
+		var err error
+		if deleted.Members, err = s.userIDs(ctx, tx, `SELECT user_id FROM doc_members WHERE doc_pk = ? AND user_id <> ? ORDER BY user_id`, doc.PK, ownerID); err != nil {
+			return err
+		}
+		if deleted.Invited, err = s.userIDs(ctx, tx, `SELECT user_id FROM doc_invitations WHERE doc_pk = ? AND user_id <> ? ORDER BY user_id`, doc.PK, ownerID); err != nil {
+			return err
+		}
+		if _, err := s.exec(ctx, tx, `INSERT INTO media_cleanup (doc_pk, owner, deleted_at)
+			SELECT d.pk, u.name, ? FROM docs d JOIN users u ON u.id = d.owner_id WHERE d.pk = ? AND d.owner_id = ?`, now(), doc.PK, ownerID); err != nil {
+			return err
+		}
+		n, err := s.exec(ctx, tx, `DELETE FROM docs WHERE pk = ? AND owner_id = ?`, doc.PK, ownerID)
+		if err == nil && n == 0 {
+			return ErrNotFound
+		}
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return deleted, nil
+}
+
+func (s *Store) userIDs(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]int64, error) {
+	rows, err := tx.QueryContext(ctx, s.q(query), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 // MediaCleanup is the image folder of a deleted document that is not removed from the disk yet.

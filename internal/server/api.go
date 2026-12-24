@@ -763,6 +763,34 @@ func (s *Server) putDocKey(w http.ResponseWriter, r *http.Request, user *store.U
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// deleteDoc deletes a shared space for everyone, which its owner does after ending the sharing: what it holds is in
+// the owner's own documents by then. The document "user" and the decks go only with the account.
+func (s *Server) deleteDoc(w http.ResponseWriter, r *http.Request, user *store.User) {
+	doc := s.doc(w, r, user, false)
+	if doc == nil {
+		return
+	}
+	if doc.Role != "owner" || !strings.HasPrefix(doc.ID, "s-") {
+		fail(w, http.StatusForbidden, "only the owner of a shared space can delete it")
+		return
+	}
+	deleted, err := s.store.DeleteDoc(r.Context(), doc, user.ID)
+	if err != nil {
+		s.failStore(w, err)
+		return
+	}
+	s.auditInfo(r.Context(), "shared space deleted", "doc", doc.ID, "owner", user.Name, "members", len(deleted.Members))
+	s.hub.tell(append(deleted.Members, user.ID), doc.ID)
+	for _, id := range deleted.Invited {
+		s.hub.invited(id)
+	}
+	if err := removeImageFolders(r.Context(), s.store, s.cfg.DataDir, []int64{doc.PK}); err != nil {
+		s.log.Error("images of a deleted space are left on the disk; they are noted in media_cleanup and removed later",
+			"doc", doc.ID, "err", err)
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Server) getMembers(w http.ResponseWriter, r *http.Request, user *store.User) {
 	doc := s.doc(w, r, user, false)
 	if doc == nil {

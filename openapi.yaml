@@ -296,7 +296,8 @@ paths:
                       the owner's app (`PUT /api/v1/docs/{doc}/members/{name}/proof`), which the owner's app reads
                       with the members. It is made with a key of the document, so this server can neither make nor
                       check one: the app gives new keys only to members whose proof is right.
-                    examples: [[share, events, snapshot-owner, oidc-pkce, logout-all, clients, events-ticket, presence, account, sessions, collab, write-limits, login-hint, oidc-available, identities, roles, transfer-ownership, backchannel-logout, account-data, registration-mode, display-name, deletion-delay, invitation-name, shared-spaces, share-links, member-proof, web]]
+                      `doc-delete`: the owner of a shared space deletes its document (`DELETE /api/v1/docs/{doc}`).
+                    examples: [[share, events, snapshot-owner, oidc-pkce, logout-all, clients, events-ticket, presence, account, sessions, collab, write-limits, login-hint, oidc-available, identities, roles, transfer-ownership, backchannel-logout, account-data, registration-mode, display-name, deletion-delay, invitation-name, shared-spaces, share-links, member-proof, doc-delete, web]]
                   maxUploadBytes: { type: integer }
                   accountDeletionDays:
                     type: integer
@@ -630,6 +631,20 @@ paths:
                     role: { $ref: "#/components/schemas/Role" }
                     owner: { type: string }
                     seq: { type: integer, description: The number of the document's last update. }
+  /api/v1/docs/{doc}:
+    parameters:
+      - { $ref: "#/components/parameters/doc" }
+    delete:
+      summary: Delete a shared space for everyone (feature `doc-delete`, owner only)
+      description: |
+        Only for a document named `s-<uuid>`. Its updates, images, keys, links, invitations and memberships are gone
+        for good and count for nobody's storage. The apps of the owner and the members get `event: doc`, find the
+        document gone and keep what they have as an ordinary space; the apps of the people invited get
+        `event: invitations`. The app calls this once everything in the space is in the owner's own documents.
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { description: The caller has no such document. }
   /api/v1/docs/{doc}/updates:
     parameters:
       - { $ref: "#/components/parameters/doc" }

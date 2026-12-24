@@ -11,6 +11,8 @@
   joining app sends `memberProof`, the owner's app sets one with `PUT /api/v1/docs/{doc}/members/{name}/proof` and reads
   them in the list of members. With it the owner's app gives new keys only to people who were let in, not to a member
   the server made up.
+- `DELETE /api/v1/docs/{doc}` (feature `doc-delete`) deletes a shared space for everyone, for its owner only: the app
+  calls it after the owner ended the sharing, so that the space no longer counts for their storage.
 
 ## 0.3.0 (2026-12-02)
 
