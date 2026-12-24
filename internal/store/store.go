@@ -392,6 +392,20 @@ UPDATE users SET last_sign_in_at = COALESCE((SELECT MAX(s.created_at) FROM sessi
 -- the deck's name, wrapped by the inviting app for the invited user's public key: handed out with the invitation,
 -- unreadable for the server
 ALTER TABLE doc_invitations ADD COLUMN deck_name {{blob}};
+`, `
+-- a link that makes whoever has its secret a member. The server never gets the secret: proof_hash is the SHA-256 of
+-- a value derived from it, data the document's keys sealed with another one
+CREATE TABLE doc_links (
+  id         TEXT PRIMARY KEY,
+  doc_pk     BIGINT NOT NULL REFERENCES docs (pk) ON DELETE CASCADE,
+  role       TEXT NOT NULL,   -- write, read
+  proof_hash TEXT NOT NULL,
+  data       {{blob}} NOT NULL,
+  created_at BIGINT NOT NULL,
+  expires_at BIGINT,          -- NULL: never
+  uses_left  BIGINT           -- NULL: any number
+);
+CREATE INDEX doc_links_doc ON doc_links (doc_pk);
 `}
 
 func (s *Store) migrate(ctx context.Context) error {
@@ -2130,6 +2144,9 @@ func (s *Store) putDocKey(ctx context.Context, db queryer, docPK, userID int64, 
 // PutDocKeys stores copies of a document's keys, each wrapped for a member, by user id.
 func (s *Store) PutDocKeys(ctx context.Context, doc *Doc, keyID string, wrapped map[int64][]byte) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
+		if err := s.lockDoc(ctx, tx, doc.PK); err != nil {
+			return err
+		}
 		at := now()
 		for userID, data := range wrapped {
 			var member int
@@ -2177,6 +2194,9 @@ func (s *Store) Members(ctx context.Context, doc *Doc) ([]Member, error) {
 func (s *Store) Share(ctx context.Context, doc *Doc, userID int64, role string, keys []DocKey) (added bool, err error) {
 	err = s.tx(ctx, func(tx *sql.Tx) error {
 		added = false
+		if err := s.lockDoc(ctx, tx, doc.PK); err != nil {
+			return err
+		}
 		var other int64
 		err := s.row(ctx, tx, `SELECT doc_pk FROM doc_members WHERE user_id = ? AND doc_id = ?`, userID, doc.ID).Scan(&other)
 		switch {
@@ -2190,7 +2210,7 @@ func (s *Store) Share(ctx context.Context, doc *Doc, userID int64, role string, 
 		case other != doc.PK:
 			return ErrConflict
 		default:
-			if _, err := s.exec(ctx, tx, `UPDATE doc_members SET role = ? WHERE doc_pk = ? AND user_id = ? AND role <> 'owner'`, role, doc.PK, userID); err != nil {
+			if _, err := s.changeRole(ctx, tx, doc.PK, userID, role); err != nil {
 				return err
 			}
 		}
@@ -2225,6 +2245,9 @@ func (s *Store) IsMember(ctx context.Context, doc *Doc, userID int64) (bool, err
 // ErrConflict when the user has another document of that id, as for Share.
 func (s *Store) Invite(ctx context.Context, doc *Doc, userID int64, role string, keys []DocKey, deckName []byte) (invited bool, err error) {
 	err = s.tx(ctx, func(tx *sql.Tx) error {
+		if err := s.lockDoc(ctx, tx, doc.PK); err != nil {
+			return err
+		}
 		var taken int
 		if err := s.row(ctx, tx, `SELECT COUNT(*) FROM doc_members WHERE user_id = ? AND doc_id = ? AND doc_pk <> ?`, userID, doc.ID, doc.PK).Scan(&taken); err != nil {
 			return err
@@ -2232,11 +2255,11 @@ func (s *Store) Invite(ctx context.Context, doc *Doc, userID int64, role string,
 		if taken > 0 {
 			return ErrConflict
 		}
-		member, err := s.exec(ctx, tx, `UPDATE doc_members SET role = ? WHERE doc_pk = ? AND user_id = ? AND role <> 'owner'`, role, doc.PK, userID)
+		member, err := s.changeRole(ctx, tx, doc.PK, userID, role)
 		if err != nil {
 			return err
 		}
-		if member > 0 {
+		if member {
 			// sharing again takes back an open invitation, also one to take over the document
 			if _, err := s.exec(ctx, tx, `DELETE FROM doc_invitations WHERE doc_pk = ? AND user_id = ?`, doc.PK, userID); err != nil {
 				return err
@@ -2329,6 +2352,9 @@ func (s *Store) OfferOwner(ctx context.Context, doc *Doc, userID int64, deckName
 // document of that id already, ErrQuota when it does not fit into the new owner's storage.
 func (s *Store) Accept(ctx context.Context, i *Invitation, userID int64, defaultQuota int64) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
+		if err := s.lockDoc(ctx, tx, i.DocPK); err != nil {
+			return err
+		}
 		var taken int
 		query := `SELECT COUNT(*) FROM doc_members WHERE user_id = ? AND doc_id = ?`
 		args := []any{userID, i.DocID}
@@ -2543,15 +2569,24 @@ func (s *Store) HidesKey(ctx context.Context, userID int64, other *User) (bool, 
 }
 
 // Unshare removes a member (never the owner), their copies of the keys and an open invitation, also one to take
-// over the document.
+// over the document. When doc is the owner's, who removes someone else, the document's links go too: the removed
+// member may know them. A member who leaves can come back through a link.
 func (s *Store) Unshare(ctx context.Context, doc *Doc, userID int64) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
+		if err := s.lockDoc(ctx, tx, doc.PK); err != nil {
+			return err
+		}
 		n, err := s.exec(ctx, tx, `DELETE FROM doc_members WHERE doc_pk = ? AND user_id = ? AND role <> 'owner'`, doc.PK, userID)
 		if err != nil {
 			return err
 		}
 		if n == 0 {
 			return ErrNotFound
+		}
+		if doc.Role == "owner" {
+			if _, err := s.exec(ctx, tx, `DELETE FROM doc_links WHERE doc_pk = ?`, doc.PK); err != nil {
+				return err
+			}
 		}
 		if _, err := s.exec(ctx, tx, `DELETE FROM doc_invitations WHERE doc_pk = ? AND user_id = ?`, doc.PK, userID); err != nil {
 			return err
@@ -2617,6 +2652,8 @@ type DocData struct {
 	Updates         []Update
 	Keys            []DocKey
 	Media           []string
+	// Links are the links the account made to its own document
+	Links []ShareLink
 }
 
 // Export returns everything the server holds for the account: its documents (its own and those shared with it) with
@@ -2668,6 +2705,11 @@ func (s *Store) Export(ctx context.Context, userID int64) (*AccountData, error) 
 			r.doc.Media = append(r.doc.Media, id)
 		}
 		slices.Sort(r.doc.Media)
+		if r.doc.Role == "owner" {
+			if r.doc.Links, err = s.Links(ctx, doc); err != nil {
+				return nil, err
+			}
+		}
 		out.Docs = append(out.Docs, r.doc)
 	}
 	if out.Identities, err = s.Identities(ctx, userID); err != nil {
