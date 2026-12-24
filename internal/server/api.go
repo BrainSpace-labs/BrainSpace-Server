@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 
 	"github.com/BrainSpace-app/BrainSpace-Server/internal/store"
 )
@@ -21,10 +22,13 @@ import (
 // and keys are bytes the server stores and hands out to the document's members.
 
 var (
-	docPattern   = regexp.MustCompile(`^(user|d-[0-9a-f-]{8,64})$`)
+	docPattern   = regexp.MustCompile(`^(user|[ds]-[0-9a-f-]{8,64})$`)
 	mediaPattern = regexp.MustCompile(`^[0-9a-f]{32,128}$`)
 	keyPattern   = regexp.MustCompile(`^[0-9a-f]{8,64}$`)
 )
+
+// isSpace tells whether the document is a shared space, which holds several decks, notes and files, and not a deck.
+func isSpace(docID string) bool { return strings.HasPrefix(docID, "s-") }
 
 // maxKeysBytes limits a user's key material and a wrapped document key.
 const maxKeysBytes = 64 << 10
@@ -791,6 +795,20 @@ func (s *Server) getMembers(w http.ResponseWriter, r *http.Request, user *store.
 	writeJSON(w, http.StatusOK, out)
 }
 
+// docKeys decodes the wrapped keys of a request; it answers itself when one is not valid.
+func docKeys(w http.ResponseWriter, wire []wireKey) ([]store.DocKey, bool) {
+	keys := []store.DocKey{}
+	for _, k := range wire {
+		raw, err := base64.StdEncoding.DecodeString(k.Wrapped)
+		if err != nil || !keyPattern.MatchString(k.ID) || len(raw) == 0 || len(raw) > maxKeysBytes {
+			fail(w, http.StatusBadRequest, "a key is not valid")
+			return nil, false
+		}
+		keys = append(keys, store.DocKey{ID: k.ID, Wrapped: raw})
+	}
+	return keys, true
+}
+
 // putMember shares the document with a user, or changes their role. The body carries the role and the document's
 // keys wrapped for that user. Someone who is not a member yet is invited when the app asks with ?invite=1 or the
 // server requires invitations.
@@ -828,14 +846,9 @@ func (s *Server) putMember(w http.ResponseWriter, r *http.Request, user *store.U
 		fail(w, http.StatusBadRequest, "a deck cannot be shared with its owner")
 		return
 	}
-	keys := []store.DocKey{}
-	for _, k := range body.Keys {
-		raw, err := base64.StdEncoding.DecodeString(k.Wrapped)
-		if err != nil || !keyPattern.MatchString(k.ID) || len(raw) == 0 || len(raw) > maxKeysBytes {
-			fail(w, http.StatusBadRequest, "a key is not valid")
-			return
-		}
-		keys = append(keys, store.DocKey{ID: k.ID, Wrapped: raw})
+	keys, ok := docKeys(w, body.Keys)
+	if !ok {
+		return
 	}
 	member, err := s.store.IsMember(r.Context(), doc, other.ID)
 	if err != nil {

@@ -308,6 +308,11 @@ func (s *Server) asset(w http.ResponseWriter, r *http.Request) {
 }
 
 type pageData struct {
+	// NoForms closes a page without forms to them; Address and NewAccount are for the page of a share link: the
+	// server's address and how one gets an account here
+	NoForms      bool
+	Address      string
+	NewAccount   []string
 	Title        string
 	Host         string
 	Error        string
@@ -378,7 +383,11 @@ func (s *Server) page(w http.ResponseWriter, status int, name string, data pageD
 	data.Providers = s.cfg.Auth.OIDC.Providers
 	data.Look = look
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; img-src 'self'; form-action "+s.formTargets()+"; base-uri 'none'")
+	formTargets := s.formTargets()
+	if data.NoForms {
+		formTargets = "'none'"
+	}
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; img-src 'self'; form-action "+formTargets+"; base-uri 'none'")
 	w.WriteHeader(status)
 	if err := pages.ExecuteTemplate(w, name, data); err != nil {
 		s.log.Error("page", "error", err)
