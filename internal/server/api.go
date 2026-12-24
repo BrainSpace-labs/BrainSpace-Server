@@ -535,6 +535,14 @@ func (s *Server) getMedia(w http.ResponseWriter, r *http.Request, user *store.Us
 		fail(w, http.StatusBadRequest, "not an image id")
 		return
 	}
+	// a delete that was interrupted may have left the file of an image the document no longer has
+	if have, err := s.store.HasMedia(r.Context(), doc, id); err != nil {
+		s.failStore(w, err)
+		return
+	} else if !have {
+		fail(w, http.StatusNotFound, "not found")
+		return
+	}
 	file, err := os.Open(s.mediaPath(doc, id))
 	if errors.Is(err, os.ErrNotExist) {
 		fail(w, http.StatusNotFound, "not found")
@@ -562,7 +570,7 @@ func (s *Server) putMedia(w http.ResponseWriter, r *http.Request, user *store.Us
 	if doc == nil {
 		return
 	}
-	if have, err := s.hasMedia(r.Context(), doc, id); err != nil || have {
+	if have, err := s.store.HasMedia(r.Context(), doc, id); err != nil || have {
 		s.storedAlready(w, err)
 		return
 	}
@@ -576,7 +584,7 @@ func (s *Server) putMedia(w http.ResponseWriter, r *http.Request, user *store.Us
 			return
 		} else if full {
 			// a parallel upload of the same image may have filled the storage with it
-			if have, err := s.hasMedia(r.Context(), doc, id); err != nil || have {
+			if have, err := s.store.HasMedia(r.Context(), doc, id); err != nil || have {
 				s.storedAlready(w, err)
 			} else {
 				storageFull(w)
@@ -624,7 +632,7 @@ func (s *Server) putMedia(w http.ResponseWriter, r *http.Request, user *store.Us
 func (s *Server) place(ctx context.Context, doc *store.Doc, id, temporary string, size int64) (bool, error) {
 	path := s.mediaPath(doc, id)
 	defer s.placing.lock(path)()
-	if have, err := s.hasMedia(ctx, doc, id); err != nil || have {
+	if have, err := s.store.HasMedia(ctx, doc, id); err != nil || have {
 		return false, err
 	}
 	if err := os.Rename(temporary, path); err != nil {
@@ -635,11 +643,6 @@ func (s *Server) place(ctx context.Context, doc *store.Doc, id, temporary string
 		s.dropUnlisted(ctx, doc, path)
 	}
 	return added, err
-}
-
-func (s *Server) hasMedia(ctx context.Context, doc *store.Doc, id string) (bool, error) {
-	have, err := s.store.MediaIDs(ctx, doc)
-	return have[id], err
 }
 
 // storedAlready answers an upload of an image that is there: images are named by their content.

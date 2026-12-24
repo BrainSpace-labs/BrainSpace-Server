@@ -642,3 +642,34 @@ func TestOwnersDeleteAnImage(t *testing.T) {
 		})
 	}
 }
+
+func TestAnInterruptedDeleteOfAnImage(t *testing.T) {
+	for name, database := range databases(t) {
+		t.Run(name, func(t *testing.T) {
+			f := start(t, database, nil)
+			f.addUser("ada", "password of ada")
+			ada := f.signIn("ada", "password of ada")
+			path := "/docs/" + deck + "/media/" + fmt.Sprintf("%064x", 1)
+			ada.expect(204, "PUT", path, []byte("image bytes"))
+			doc, err := f.store.Doc(t.Context(), f.userID("ada"), deck)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// as a server that stopped before it removed the file
+			if err := f.store.DeleteMedia(t.Context(), doc, filepath.Base(path)); err != nil {
+				t.Fatal(err)
+			}
+			file := f.srv.mediaPath(doc, filepath.Base(path))
+			if _, err := os.Stat(file); err != nil {
+				t.Fatal(err)
+			}
+			ada.expect(404, "GET", path, nil)
+			ada.expect(204, "DELETE", path, nil)
+			if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("the file after the retry: %v", err)
+			}
+			ada.expect(204, "PUT", path, []byte("image bytes"))
+			ada.expect(200, "GET", path, nil)
+		})
+	}
+}

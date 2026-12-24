@@ -2063,6 +2063,11 @@ func (s *Store) MediaIDs(ctx context.Context, doc *Doc) (map[string]bool, error)
 	return out, rows.Err()
 }
 
+// HasMedia tells whether the document has the image.
+func (s *Store) HasMedia(ctx context.Context, doc *Doc, id string) (bool, error) {
+	return s.exists(ctx, s.db, `SELECT 1 FROM media WHERE doc_pk = ? AND id = ?`, doc.PK, id)
+}
+
 // AddMedia notes an image that was stored; false when it was there already, ErrQuota when it does not fit into the
 // owner's quota.
 func (s *Store) AddMedia(ctx context.Context, doc *Doc, id string, size, defaultQuota int64) (bool, error) {
