@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Shared spaces (feature `shared-spaces`): documents named `s-<uuid>` are accepted wherever `d-<uuid>` is.
+- Share links (feature `share-links`): the owner of a document makes links that let people with an account join it, with
+  a role, an optional end and a number of uses (`/api/v1/docs/{doc}/links`, `/api/v1/links/{id}`), and `/join/{id}` tells
+  someone who opens one in a browser what to do. The secret of a link never reaches the server. Removing a member
+  deletes the document's links, taking write away deletes the ones for editing. The guide says what to set.
+
 ## 0.3.0 (2026-12-02)
 
 - The pages under `/account` are laid out like the app's settings view, without JavaScript: a sidebar lists the
