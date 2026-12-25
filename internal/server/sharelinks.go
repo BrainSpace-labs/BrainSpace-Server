@@ -62,7 +62,7 @@ func (s *Server) putLink(w http.ResponseWriter, r *http.Request, user *store.Use
 		return
 	}
 	link.ID = id
-	switch err := s.store.AddLink(r.Context(), doc, user.ID, link); {
+	switch err := s.store.AddLink(r.Context(), doc, user.ID, link, s.cfg.QuotaBytes); {
 	case errors.Is(err, store.ErrTooManyLinks):
 		fail(w, http.StatusBadRequest, "this document has too many links: revoke one first")
 		return
@@ -225,7 +225,7 @@ func (s *Server) joinLink(w http.ResponseWriter, r *http.Request, user *store.Us
 	worked()
 	switch {
 	case errors.Is(err, store.ErrKeysOutdated):
-		fail(w, http.StatusConflict, "the newest key of the document is missing: read the link again")
+		fail(w, http.StatusConflict, "the newest key of the document is not among the keys")
 		return
 	case errors.Is(err, store.ErrConflict):
 		fail(w, http.StatusConflict, "you have a document of your own with the same id")
@@ -244,7 +244,7 @@ func (s *Server) joinLink(w http.ResponseWriter, r *http.Request, user *store.Us
 
 var _ = must(pages.Parse(`
 {{define "join"}}{{template "head" .}}
-<div {{card "header"}}><h1 {{card "title"}}>Join a shared space</h1><p {{card "description" "host"}}>Someone shares a space in BrainSpace with you on {{.Host}}</p></div>
+<div {{card "header"}}><h1 {{card "title"}}>Join in BrainSpace</h1><p {{card "description" "host"}}>Someone shares a space or a deck with you on {{.Host}}</p></div>
 <div {{card "content" "body"}}>
 <p>You join in the BrainSpace app on your computer, not on this page.</p>
 <ol class="steps">
@@ -255,7 +255,7 @@ var _ = must(pages.Parse(`
 </ol>
 <h2>No account on this server yet?</h2>
 {{range .NewAccount}}<p>{{.}}</p>
-{{end}}<p class="muted small">Whoever has the whole link can join, so pass it on only to people who should. The part after the <code>#</code> opens the space. Your browser does not send it to this server.</p>
+{{end}}<p class="muted small">Whoever has the whole link can join, so pass it on only to people who should. The part after the <code>#</code> opens what is shared. Your browser does not send it to this server.</p>
 {{template "foot" .}}{{end}}
 `))
 
@@ -266,7 +266,7 @@ func (s *Server) joinPage(w http.ResponseWriter, r *http.Request) {
 		s.message(w, http.StatusNotFound, "This link is not complete", "Ask whoever sent it for the whole link, and copy it in one piece.")
 		return
 	}
-	s.page(w, http.StatusOK, "join", pageData{Title: "Join a shared space", NoForms: true, Address: s.cfg.PublicURL, NewAccount: s.waysToAnAccount()})
+	s.page(w, http.StatusOK, "join", pageData{Title: "Join in BrainSpace", NoForms: true, Address: s.cfg.PublicURL, NewAccount: s.waysToAnAccount()})
 }
 
 // waysToAnAccount tells how someone gets an account here, as the configuration allows.

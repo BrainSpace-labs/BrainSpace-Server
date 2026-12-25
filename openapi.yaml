@@ -770,7 +770,7 @@ paths:
       - { name: key, in: path, required: true, schema: { type: string, pattern: "^[0-9a-f]{8,64}$" } }
     put:
       summary: Store a key of the document, wrapped for members
-      description: The body maps user names to the wrapped key (base64). A member stores their own copy; only the owner stores copies for others, e.g. a new key after ending a share.
+      description: The body maps user names to the wrapped key (base64). A member stores their own copy; only the owner stores copies for others, e.g. a new key after ending a share. A key the owner did not have yet deletes the document's share links, which lack it (feature `share-links`): make new ones after it.
       requestBody: { content: { application/json: { schema: { type: object, additionalProperties: { type: string } } } } }
       responses:
         "204": { description: Stored }
@@ -907,7 +907,8 @@ paths:
         secret, salt: the UTF-8 bytes of the id, 32 bytes) it derives `proof` (info `brainspace-link-proof`, written
         as base64url) and a key (info `brainspace-link-key`), and seals the document's name and keys with that key
         (AES-256-GCM, a 12 byte nonce in front, additional data `brainspace-link\n<doc>\n<id>`). A document has at
-        most 100 links; ones that expired or are used up make room.
+        most 100 links; ones that expired or are used up make room. The sealed data counts for the owner's storage
+        until the link is deleted.
       requestBody:
         content:
           application/json:
@@ -926,6 +927,7 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { description: A link of that id exists. }
+        "507": { description: The storage of the document's owner is full. }
     delete:
       summary: Revoke a share link (feature `share-links`, owner only)
       description: Whoever joined through it stays a member.
@@ -991,7 +993,7 @@ paths:
                   role: { $ref: "#/components/schemas/Role" }
         "400": { description: "The body is not valid, or the account has no keys yet (`PUT /api/v1/keys`)." }
         "404": { $ref: "#/components/responses/LinkGone" }
-        "409": { description: "The document's newest key is not among `keys`: read the link again. Or the caller has another document of the same id." }
+        "409": { description: "The document's newest key is not among `keys`. Or the caller has another document of the same id." }
         "429": { $ref: "#/components/responses/TooManyLinksTried" }
   /join/{id}:
     parameters:

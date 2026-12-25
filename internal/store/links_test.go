@@ -8,6 +8,45 @@ import (
 	"testing"
 )
 
+func TestTheMigrationCountsTheLinksThatAreThere(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	all := migrations
+	defer func() { migrations = all }()
+	migrations = all[:slices.IndexFunc(all, func(m string) bool { return strings.Contains(m, "FROM doc_links WHERE doc_pk = docs.pk") })]
+	s, err := Open(ctx, "", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ada, err := s.CreateUser(ctx, "ada", "", "hash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"d-11111111-2222-4333-8444-555555555555", "s-11111111-2222-4333-8444-555555555555"} {
+		doc, err := s.EnsureDoc(ctx, ada.ID, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.AddUpdate(ctx, doc, []byte("card"), 0); err != nil {
+			t.Fatal(err)
+		}
+		if strings.HasPrefix(id, "s-") {
+			if _, err := s.Exec(ctx, "INSERT INTO doc_links (id, doc_pk, role, proof_hash, data, created_at) VALUES ('a', ?, 'read', '', ?, 1)", doc.PK, []byte("sealed")); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	s.Close()
+	migrations = all
+	if s, err = Open(ctx, "", dir); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if used, err := s.Usage(ctx, ada.ID); err != nil || used != int64(2*len("card")+len("sealed")) {
+		t.Fatalf("the storage used after the migration: %d %v", used, err)
+	}
+}
+
 func TestTheShareLinksMigrationKeepsWhatIsThere(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -39,10 +78,10 @@ func TestTheShareLinksMigrationKeepsWhatIsThere(t *testing.T) {
 		t.Fatalf("the updates after the migration: %v %v", updates, err)
 	}
 	link := ShareLink{ID: strings.Repeat("a", 32), Role: "read", ProofHash: strings.Repeat("0", 64), Data: []byte("sealed")}
-	if err := s.AddLink(ctx, doc, ada.ID, link); err != nil {
+	if err := s.AddLink(ctx, doc, ada.ID, link, 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddLink(ctx, doc, ada.ID, link); !errors.Is(err, ErrConflict) {
+	if err := s.AddLink(ctx, doc, ada.ID, link, 0); !errors.Is(err, ErrConflict) {
 		t.Fatalf("a link of the same id: %v", err)
 	}
 	// a proof whose hash is what an unknown link is compared with opens nothing

@@ -410,6 +410,10 @@ CREATE INDEX doc_links_doc ON doc_links (doc_pk);
 -- what an app stores with a member so that the owner's app can tell they were let in. The server cannot check it
 ALTER TABLE doc_members ADD COLUMN proof TEXT NOT NULL DEFAULT '';
 ALTER TABLE doc_invitations ADD COLUMN proof TEXT NOT NULL DEFAULT '';
+`, `
+-- the sealed data of a link counts for the owner's storage
+UPDATE docs SET bytes = bytes + (SELECT COALESCE(SUM(length(data)), 0) FROM doc_links WHERE doc_pk = docs.pk)
+  WHERE pk IN (SELECT doc_pk FROM doc_links);
 `}
 
 func (s *Store) migrate(ctx context.Context) error {
@@ -2193,11 +2197,23 @@ func (s *Store) putDocKey(ctx context.Context, db queryer, docPK, userID int64, 
 	return err
 }
 
-// PutDocKeys stores copies of a document's keys, each wrapped for a member, by user id.
+// PutDocKeys stores copies of a document's keys, each wrapped for a member, by user id. The document's links hold the
+// keys of the time they were made, so a key that is new to the owner ends them.
 func (s *Store) PutDocKeys(ctx context.Context, doc *Doc, keyID string, wrapped map[int64][]byte) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		if err := s.lockDoc(ctx, tx, doc.PK); err != nil {
 			return err
+		}
+		if _, own := wrapped[doc.OwnerID]; own {
+			known, err := s.exists(ctx, tx, `SELECT 1 FROM doc_keys WHERE doc_pk = ? AND user_id = ? AND key_id = ?`, doc.PK, doc.OwnerID, keyID)
+			if err != nil {
+				return err
+			}
+			if !known {
+				if _, err := s.deleteLinks(ctx, tx, doc.PK, `TRUE`); err != nil {
+					return err
+				}
+			}
 		}
 		at := now()
 		for userID, data := range wrapped {
@@ -2403,6 +2419,9 @@ func (s *Store) Invitation(ctx context.Context, userID int64, owner, docID strin
 // a member, ErrConflict when their role is not write.
 func (s *Store) OfferOwner(ctx context.Context, doc *Doc, userID int64, deckName []byte) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
+		if err := s.lockDoc(ctx, tx, doc.PK); err != nil {
+			return err
+		}
 		var role string
 		err := s.row(ctx, tx, `SELECT role FROM doc_members WHERE doc_pk = ? AND user_id = ?`, doc.PK, userID).Scan(&role)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -2654,7 +2673,7 @@ func (s *Store) Unshare(ctx context.Context, doc *Doc, userID int64) error {
 			return ErrNotFound
 		}
 		if doc.Role == "owner" {
-			if _, err := s.exec(ctx, tx, `DELETE FROM doc_links WHERE doc_pk = ?`, doc.PK); err != nil {
+			if _, err := s.deleteLinks(ctx, tx, doc.PK, `TRUE`); err != nil {
 				return err
 			}
 		}

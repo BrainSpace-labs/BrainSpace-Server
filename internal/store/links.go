@@ -66,10 +66,30 @@ func (s *Store) lockDoc(ctx context.Context, tx *sql.Tx, docPK int64) error {
 	return notFound(s.row(ctx, tx, query, docPK).Scan(&docPK))
 }
 
-// AddLink adds a link the owner made. ErrConflict when a link of that id exists, ErrNotFound when the user does not
-// own the document any more.
-func (s *Store) AddLink(ctx context.Context, doc *Doc, ownerID int64, link ShareLink) error {
+// deleteLinks deletes those of the document's links that match the condition, with the space their data takes, and
+// tells how many there were. The caller has the document locked.
+func (s *Store) deleteLinks(ctx context.Context, tx *sql.Tx, docPK int64, condition string, args ...any) (int, error) {
+	args = append([]any{docPK}, args...)
+	var links int
+	var size int64
+	if err := s.row(ctx, tx, `SELECT COUNT(*), COALESCE(SUM(length(data)), 0) FROM doc_links WHERE doc_pk = ? AND `+condition, args...).Scan(&links, &size); err != nil || links == 0 {
+		return 0, err
+	}
+	if _, err := s.exec(ctx, tx, `DELETE FROM doc_links WHERE doc_pk = ? AND `+condition, args...); err != nil {
+		return 0, err
+	}
+	_, err := s.exec(ctx, tx, `UPDATE docs SET bytes = bytes - ? WHERE pk = ?`, size, docPK)
+	return links, err
+}
+
+// AddLink adds a link the owner made; its data counts for their storage as an update does. ErrConflict when a link of
+// that id exists, ErrNotFound when the user does not own the document any more, ErrQuota as for AddUpdate.
+func (s *Store) AddLink(ctx context.Context, doc *Doc, ownerID int64, link ShareLink, defaultQuota int64) error {
 	err := s.tx(ctx, func(tx *sql.Tx) error {
+		// the owner's row before the document's, in the order of the other writes
+		if err := s.lockOwner(ctx, tx, doc); err != nil {
+			return err
+		}
 		if err := s.lockDoc(ctx, tx, doc.PK); err != nil {
 			return err
 		}
@@ -83,6 +103,9 @@ func (s *Store) AddLink(ctx context.Context, doc *Doc, ownerID int64, link Share
 		if err := s.roomForLink(ctx, tx, doc.PK); err != nil {
 			return err
 		}
+		if err := s.fits(ctx, tx, doc, int64(len(link.Data)), defaultQuota); err != nil {
+			return err
+		}
 		var expires, uses any
 		if link.ExpiresAt != nil {
 			expires = link.ExpiresAt.UnixMilli()
@@ -92,6 +115,10 @@ func (s *Store) AddLink(ctx context.Context, doc *Doc, ownerID int64, link Share
 		}
 		_, err = s.exec(ctx, tx, `INSERT INTO doc_links (id, doc_pk, role, proof_hash, data, created_at, expires_at, uses_left) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 			link.ID, doc.PK, link.Role, link.ProofHash, link.Data, now(), expires, uses)
+		if err != nil {
+			return err
+		}
+		_, err = s.exec(ctx, tx, `UPDATE docs SET bytes = bytes + ? WHERE pk = ?`, len(link.Data), doc.PK)
 		return err
 	})
 	if err != nil && uniqueViolation(err) != "" {
@@ -113,7 +140,7 @@ func (s *Store) roomForLink(ctx context.Context, tx *sql.Tx, docPK int64) error 
 	if dead == 0 {
 		return ErrTooManyLinks
 	}
-	_, err := s.exec(ctx, tx, `DELETE FROM doc_links WHERE doc_pk = ? AND (expires_at <= ? OR uses_left <= 0)`, docPK, now())
+	_, err := s.deleteLinks(ctx, tx, docPK, `(expires_at <= ? OR uses_left <= 0)`, now())
 	return err
 }
 
@@ -138,13 +165,19 @@ func (s *Store) Links(ctx context.Context, doc *Doc) ([]ShareLink, error) {
 	return out, rows.Err()
 }
 
-// DeleteLink revokes a link; ErrNotFound when the document has none of that id.
+// DeleteLink revokes a link: once it returns, nobody joins through it any more. ErrNotFound when the document has none
+// of that id.
 func (s *Store) DeleteLink(ctx context.Context, doc *Doc, id string) error {
-	n, err := s.exec(ctx, s.db, `DELETE FROM doc_links WHERE doc_pk = ? AND id = ?`, doc.PK, id)
-	if err == nil && n == 0 {
-		return ErrNotFound
-	}
-	return err
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		if err := s.lockDoc(ctx, tx, doc.PK); err != nil {
+			return err
+		}
+		n, err := s.deleteLinks(ctx, tx, doc.PK, `id = ?`, id)
+		if err == nil && n == 0 {
+			return ErrNotFound
+		}
+		return err
+	})
 }
 
 // OpenLink finds the link for a user who shows the proof with the given hash. Every reason not to let them in is
@@ -329,8 +362,8 @@ func (s *Store) roleOnJoining(ctx context.Context, tx *sql.Tx, docPK, userID int
 // write may know a link that gives it, so those links go too.
 func (s *Store) changeRole(ctx context.Context, tx *sql.Tx, docPK, userID int64, role string) (bool, error) {
 	if role != "write" {
-		if _, err := s.exec(ctx, tx, `DELETE FROM doc_links WHERE doc_pk = ? AND role = 'write'
-			AND EXISTS (SELECT 1 FROM doc_members m WHERE m.doc_pk = ? AND m.user_id = ? AND m.role = 'write')`, docPK, docPK, userID); err != nil {
+		if _, err := s.deleteLinks(ctx, tx, docPK, `role = 'write'
+			AND EXISTS (SELECT 1 FROM doc_members m WHERE m.doc_pk = ? AND m.user_id = ? AND m.role = 'write')`, docPK, userID); err != nil {
 			return false, err
 		}
 	}

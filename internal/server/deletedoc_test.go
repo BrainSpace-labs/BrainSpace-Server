@@ -40,7 +40,7 @@ func TestTheOwnerDeletesASharedSpace(t *testing.T) {
 		owner("event: doc\ndata: " + space)
 		invited("event: invitations")
 
-		if got := held - used(); got != int64(len("first")+len("an image")) {
+		if got := held - used(); got != int64(len("first")+len("an image")+len(sealedKeys)) {
 			t.Fatalf("the owner's storage went down by %d", got)
 		}
 		if left, _ := filepath.Glob(filepath.Join(p.f.cfg.DataDir, "media", "*", "*")); len(left) != 0 {

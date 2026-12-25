@@ -342,6 +342,48 @@ func TestADocumentHasALimitedNumberOfShareLinks(t *testing.T) {
 	}
 }
 
+func TestShareLinksCountForTheOwnersStorage(t *testing.T) {
+	eachDatabase(t, func(t *testing.T, database string) {
+		p := spaceOwners(t, database, nil)
+		used := func() int64 {
+			t.Helper()
+			var account struct{ UsedBytes int64 }
+			if err := json.Unmarshal(p.ada.expect(200, "GET", "/me", nil), &account); err != nil {
+				t.Fatal(err)
+			}
+			return account.UsedBytes
+		}
+		before, link := used(), int64(len(sealedKeys))
+		want := func(what string, links int64) {
+			t.Helper()
+			if got := used(); got != before+links*link {
+				t.Fatalf("%s: %d bytes used, want %d", what, got, before+links*link)
+			}
+		}
+		p.ada.makeLink(linkID(1), "read", nil, nil)
+		p.ada.makeLink(linkID(2), "write", nil, nil)
+		p.ada.makeLink(linkID(3), "write", nil, nil)
+		want("three links", 3)
+		p.ada.expect(409, "PUT", "/docs/"+space+"/links/"+linkID(1), linkBody("read", goodProof, nil, nil))
+		want("a link that exists", 3)
+		p.ada.expect(204, "DELETE", "/docs/"+space+"/links/"+linkID(3), nil)
+		want("a revoked link", 2)
+		p.bob.join(200, linkID(2), keyID)
+		p.ada.expect(204, "PUT", "/docs/"+space+"/members/bob", shareBody("read", keyID))
+		want("the links for editing", 1)
+		p.ada.expect(204, "DELETE", "/docs/"+space+"/members/bob", nil)
+		want("no links", 0)
+
+		full := before + link
+		if err := p.f.store.SetQuota(t.Context(), p.f.userID("ada"), &full); err != nil {
+			t.Fatal(err)
+		}
+		p.ada.makeLink(linkID(4), "read", nil, nil)
+		p.ada.expect(507, "PUT", "/docs/"+space+"/links/"+linkID(5), linkBody("read", goodProof, nil, nil))
+		want("a link that does not fit", 1)
+	})
+}
+
 func TestJoiningNeedsTheNewestKey(t *testing.T) {
 	eachDatabase(t, func(t *testing.T, database string) {
 		p := spaceOwners(t, database, nil)
@@ -349,10 +391,17 @@ func TestJoiningNeedsTheNewestKey(t *testing.T) {
 		p.bob.join(409, linkID(1))
 		time.Sleep(2 * time.Millisecond) // the keys' ages differ
 		p.ada.expect(204, "PUT", "/docs/"+space+"/keys/"+newKeyID, ownKey("ada"))
+		if got := p.ada.links(); len(got) != 0 {
+			t.Fatalf("the links that lack the new key: %v", got)
+		}
+		p.bob.join(404, linkID(1), keyID)
+		p.ada.makeLink(linkID(1), "write", nil, uses(1))
 		p.bob.join(409, linkID(1), keyID)
 		if got := *p.ada.links()[0].UsesLeft; got != 1 || p.bob.roleIn(space) != "" {
 			t.Fatalf("a refused join: %d uses left, role %q", got, p.bob.roleIn(space))
 		}
+		// storing a key again changes nothing for the links
+		p.ada.expect(204, "PUT", "/docs/"+space+"/keys/"+newKeyID, ownKey("ada"))
 		p.bob.join(200, linkID(1), keyID, newKeyID)
 
 		// a writer's own key is not the document's newest
@@ -499,6 +548,48 @@ func TestARemovalWinsOverAJoinAtTheSameTime(t *testing.T) {
 	})
 }
 
+func TestNobodyJoinsOnceALinkIsRevoked(t *testing.T) {
+	eachDatabase(t, func(t *testing.T, database string) {
+		p := spaceOwners(t, database, nil)
+		for n := range 15 {
+			p.ada.makeLink(linkID(n), "write", nil, nil)
+			var before, after string
+			var wg sync.WaitGroup
+			wg.Go(func() { p.bob.call("POST", "/links/"+linkID(n)+"/join", joinBody(goodProof, keyID)) })
+			wg.Go(func() {
+				p.ada.expect(204, "DELETE", "/docs/"+space+"/links/"+linkID(n), nil)
+				before = p.bob.roleIn(space)
+			})
+			wg.Wait()
+			if after = p.bob.roleIn(space); after != before {
+				t.Fatalf("bob became a member after the link was revoked: %q, then %q", before, after)
+			}
+			if after != "" {
+				p.ada.expect(204, "DELETE", "/docs/"+space+"/members/bob", nil)
+			}
+		}
+	})
+}
+
+func TestARemovedMemberHasNoOfferToOwnTheDocument(t *testing.T) {
+	eachDatabase(t, func(t *testing.T, database string) {
+		p := spaceOwners(t, database, nil)
+		for n := range 15 {
+			p.ada.makeLink(linkID(n), "write", nil, nil)
+			p.bob.join(200, linkID(n), keyID)
+			var wg sync.WaitGroup
+			for range 3 {
+				wg.Go(func() { p.ada.call("POST", "/docs/"+space+"/owner", []byte(`{"name":"bob"}`)) })
+			}
+			wg.Go(func() { p.ada.expect(204, "DELETE", "/docs/"+space+"/members/bob", nil) })
+			wg.Wait()
+			if got := string(p.bob.expect(200, "GET", "/invitations", nil)); strings.Contains(got, space) {
+				t.Fatalf("a removed member can still take the space over: %s", got)
+			}
+		}
+	})
+}
+
 func TestTheSecretsOfShareLinksAreNeitherStoredNorLogged(t *testing.T) {
 	p := spaceOwners(t, "", nil)
 	audit, log := &lockedBuffer{}, &lockedBuffer{}
@@ -633,7 +724,7 @@ func TestASharedSpaceOutsideTheSyncAPI(t *testing.T) {
 		p.bob.join(200, linkID(1), keyID)
 		p.carol.join(200, linkID(1), keyID)
 
-		if got := string(p.ada.expect(200, "GET", "/account/storage", nil)); !strings.Contains(got, `{"id":"`+space+`","bytes":11}`) {
+		if got := string(p.ada.expect(200, "GET", "/account/storage", nil)); !strings.Contains(got, `{"id":"`+space+`","bytes":45}`) {
 			t.Fatalf("the storage: %s", got)
 		}
 		export := string(p.ada.expect(200, "GET", "/account/export", nil))

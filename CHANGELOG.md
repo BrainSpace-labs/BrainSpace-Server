@@ -6,7 +6,8 @@
 - Share links (feature `share-links`): the owner of a document makes links that let people with an account join it, with
   a role, an optional end and a number of uses (`/api/v1/docs/{doc}/links`, `/api/v1/links/{id}`), and `/join/{id}` tells
   someone who opens one in a browser what to do. The secret of a link never reaches the server. Removing a member
-  deletes the document's links, taking write away deletes the ones for editing. The guide says what to set.
+  deletes the document's links, taking write away deletes the ones for editing, and so does a new key of the document,
+  which the links lack. Their data counts for the owner's storage. The guide says what to set.
 - Members carry a proof (feature `member-proof`), made by the apps with a key of the document and stored as it is: a
   joining app sends `memberProof`, the owner's app sets one with `PUT /api/v1/docs/{doc}/members/{name}/proof` and reads
   them in the list of members. With it the owner's app gives new keys only to people who were let in, not to a member
