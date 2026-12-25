@@ -4,7 +4,7 @@
 
 - The administration page at `/admin` has the look of the app's settings, with icons and the sidebar of the account
   site: the storage used, accounts, administrators and blocked or waiting accounts at the top; a list of the accounts
-  with a bar of the storage used against the quota, largest first (`?sort=name` and `?sort=sign-in` change the order);
+  with a bar of the storage used against the quota, largest first (`?sort=name` and `?sort=sign-in` change the order, which stays after an action);
   the actions of an account in a menu; and a card each for invite links, adding an account, settings and the audit
   log. Without JavaScript, as before.
 - The account and administration pages use the full width of the window, with the account and a sign-out button in a

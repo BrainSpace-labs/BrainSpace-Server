@@ -39,7 +39,7 @@ func sortLinks(current string) []adminSort {
 	}
 }
 
-// SortQuery keeps the order in the links to other pages of the audit log.
+// SortQuery keeps the order in links, forms and redirects of the page; empty for the default.
 func (p *adminPage) SortQuery(separator string) string {
 	if p.Sort == sortStorage || p.Sort == "" {
 		return ""
@@ -102,13 +102,24 @@ func avatarOf(u *store.User) avatar {
 
 // initials takes the first letters of the first and the last word, or the first two of a single word.
 func initials(name string) string {
-	words := strings.FieldsFunc(name, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	words := strings.FieldsFunc(name, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.IsMark(r) })
 	if len(words) == 0 {
 		return "?"
 	}
-	letters := []rune(words[0])
+	first, rest := cutLetter(words[0])
 	if len(words) > 1 {
-		letters = []rune{letters[0], []rune(words[len(words)-1])[0]}
+		rest = words[len(words)-1]
 	}
-	return strings.ToUpper(string(letters[:min(len(letters), 2)]))
+	second, _ := cutLetter(rest)
+	return strings.ToUpper(first + second)
+}
+
+// cutLetter splits a word after its first letter and the marks that belong to it.
+func cutLetter(word string) (letter, rest string) {
+	for i, r := range word {
+		if i > 0 && !unicode.IsMark(r) {
+			return word[:i], word[i:]
+		}
+	}
+	return word, ""
 }

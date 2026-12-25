@@ -150,7 +150,7 @@ form.setting > .controls { width: 23rem; }
 .person form { margin: 0; }
 .who { display: flex; align-items: center; gap: 0.8rem; min-width: 0; }
 .who > div { min-width: 0; }
-.who p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who p { overflow-wrap: anywhere; }
 .name { font-size: 0.95rem; font-weight: 600; }
 .name .muted { margin-left: 0.2667rem; font-weight: 400; }
 .avatar { flex-shrink: 0; display: grid; place-items: center; width: 2.4rem; height: 2.4rem; border: 1px solid var(--space-ink); border-radius: 50%; font-size: 0.8rem; font-weight: 600; }

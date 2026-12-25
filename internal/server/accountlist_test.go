@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -89,6 +90,54 @@ func TestTheAccountListCountsAndSorts(t *testing.T) {
 	}
 }
 
+func TestTheAccountListKeepsItsOrderAfterAnAction(t *testing.T) {
+	for name, database := range databases(t) {
+		t.Run(name, func(t *testing.T) {
+			f := start(t, database, nil)
+			for _, user := range []string{"bob", "carol", "dan"} {
+				f.addUser(user, user+"'s password here")
+			}
+			f.storeBytes("carol", "d-00000001", 3000)
+			window, _ := f.withAdmin()
+			const byName, byStorage = "ada bob carol dan", "carol ada bob dan"
+			_, page := get(t, window, f.server.URL+"/admin?sort=name")
+			if forms, kept := strings.Count(page, `name="csrf"`), strings.Count(page, `name="sort" value="name"`); kept < forms-1 {
+				t.Errorf("%d of %d forms keep the order", kept, forms)
+			}
+			bob := strconv.FormatInt(f.userID("bob"), 10)
+			form := func(more ...string) url.Values {
+				values := url.Values{"csrf": {formValue(page, "csrf")}, "user": {bob}, "sort": {"name"}}
+				for i := 0; i < len(more); i += 2 {
+					values.Set(more[i], more[i+1])
+				}
+				return values
+			}
+			for _, step := range []struct {
+				path   string
+				values url.Values
+				status int
+				want   string
+			}{
+				{"/admin/quota", form("quota", "5"), 200, byName},
+				{"/admin/quota", form("quota", "five"), 400, byName},
+				{"/admin/disable", form(), 200, byName},
+				{"/admin/enable", form("sort", ""), 200, byStorage},
+				{"/admin/enable", form("sort", "x&done=delete"), 200, byStorage},
+				{"/admin/users", form("username", "?"), 400, byName},
+			} {
+				status, answer, _ := post(t, window, f.server.URL+step.path, step.values)
+				if status != step.status || accountOrder(answer) != step.want {
+					t.Errorf("%s %v: %d, order %q, want %d, %q", step.path, step.values, status, accountOrder(answer), step.status, step.want)
+				}
+			}
+			_, page = get(t, window, f.server.URL+"/admin/delete?sort=name&user="+bob)
+			if !strings.Contains(page, `href="/admin?sort=name"`) || formValue(page, "sort") != "name" {
+				t.Errorf("the page that deletes an account loses the order:\n%s", page)
+			}
+		})
+	}
+}
+
 func TestTheAccountListShowsTheStorageAgainstTheQuota(t *testing.T) {
 	f := start(t, "", nil)
 	ctx := context.Background()
@@ -164,7 +213,7 @@ func TestTheAccountListEscapesNames(t *testing.T) {
 
 func TestInitials(t *testing.T) {
 	for name, want := range map[string]string{"ada": "AD", "x": "X", "Ada Lovelace": "AL", "dan.brown": "DB", "Ada King of Lovelace": "AL",
-		"émile zola": "ÉZ", "李 小龙": "李小", "<b>": "B", "---": "?", "": "?"} {
+		"émile zola": "ÉZ", "E\u0301mile": "E\u0301M", "E\u0301mile Zola": "E\u0301Z", "किरण": "किर", "\u0301": "\u0301", "李 小龙": "李小", "<b>": "B", "---": "?", "": "?"} {
 		if got := initials(name); got != want {
 			t.Errorf("initials(%q) = %q, want %q", name, got, want)
 		}

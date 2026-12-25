@@ -23,6 +23,8 @@ import (
 // page, it keeps its own browser session in a cookie, and every form carries the CSRF token of that session.
 
 var _ = must(pages.Parse(`
+{{define "keepSort"}}{{if .SortQuery ""}}<input type="hidden" name="sort" value="{{.Sort}}">{{end}}{{end}}
+
 {{define "admin"}}{{template "head" .}}
 {{template "error" .Error}}
 {{template "info" .Info}}
@@ -50,11 +52,11 @@ var _ = must(pages.Parse(`
 <p class="muted small">since {{.Registered}}{{if not .Confirmed}} <span {{badge "outline"}}>not confirmed</span>{{end}}</p>
 <div class="controls">
   <form method="post" action="/admin/approve">
-    <input type="hidden" name="csrf" value="{{$.Admin.CSRF}}"><input type="hidden" name="user" value="{{.ID}}">
+    <input type="hidden" name="csrf" value="{{$.Admin.CSRF}}">{{template "keepSort" $.Admin}}<input type="hidden" name="user" value="{{.ID}}">
     <button {{button "default" "sm"}} aria-label="Approve {{.Name}}">{{icon "check"}}Approve</button>
   </form>
   <form method="post" action="/admin/reject">
-    <input type="hidden" name="csrf" value="{{$.Admin.CSRF}}"><input type="hidden" name="user" value="{{.ID}}">
+    <input type="hidden" name="csrf" value="{{$.Admin.CSRF}}">{{template "keepSort" $.Admin}}<input type="hidden" name="user" value="{{.ID}}">
     <button {{button "outline" "sm"}} aria-label="Reject and delete {{.Name}}">{{icon "x"}}Reject and delete</button>
   </form>
 </div>
@@ -81,23 +83,23 @@ var _ = must(pages.Parse(`
 <summary {{button "ghost" "icon-sm"}} aria-label="Actions for {{.Name}}">{{icon "ellipsis"}}</summary>
 <div {{menu "content"}}>
   <form method="post" action="/admin/quota" class="quota">
-    <input type="hidden" name="csrf" value="{{$.Admin.CSRF}}"><input type="hidden" name="user" value="{{.ID}}">
+    <input type="hidden" name="csrf" value="{{$.Admin.CSRF}}">{{template "keepSort" $.Admin}}<input type="hidden" name="user" value="{{.ID}}">
     <label for="quota-{{.ID}}">Quota <span class="hint">· MB, 0 for no limit, or default</span></label>
     <input id="quota-{{.ID}}" {{input}} name="quota" value="{{.QuotaValue}}" autocapitalize="none" autocomplete="off" spellcheck="false">
     <button {{button "outline" "sm"}} aria-label="Set the quota of {{.Name}}">Set</button>
   </form>
   <div {{menu "separator"}}></div>
   <form method="post" action="/admin/password">
-    <input type="hidden" name="csrf" value="{{$.Admin.CSRF}}"><input type="hidden" name="user" value="{{.ID}}">
+    <input type="hidden" name="csrf" value="{{$.Admin.CSRF}}">{{template "keepSort" $.Admin}}<input type="hidden" name="user" value="{{.ID}}">
     <button {{menuItem "default"}}>{{icon "mail"}}Mail a reset link</button>
   </form>
   {{if ne .ID $.Admin.Self}}<div {{menu "separator"}}></div>
   <form method="post" action="/admin/{{if .Disabled}}enable{{else}}disable{{end}}">
-    <input type="hidden" name="csrf" value="{{$.Admin.CSRF}}"><input type="hidden" name="user" value="{{.ID}}">
+    <input type="hidden" name="csrf" value="{{$.Admin.CSRF}}">{{template "keepSort" $.Admin}}<input type="hidden" name="user" value="{{.ID}}">
     <button {{menuItem "default"}}>{{if .Disabled}}{{icon "circle-check"}}Unblock{{else}}{{icon "ban"}}Block{{end}}</button>
   </form>
   <form method="get" action="/admin/delete">
-    <input type="hidden" name="user" value="{{.ID}}">
+    <input type="hidden" name="user" value="{{.ID}}">{{template "keepSort" $.Admin}}
     <button {{menuItem "destructive"}}>{{icon "trash-2"}}Delete…</button>
   </form>{{end}}
 </div>
@@ -110,7 +112,7 @@ var _ = must(pages.Parse(`
 <div {{card "header" "sectionHeader"}}>{{icon "user-plus"}}<h2 {{card "title" "sectionTitle"}}>Add an account</h2></div>
 <div {{card "content" "sectionContent"}}>
 <form method="post" action="/admin/users" class="form-grid columns">
-  <input type="hidden" name="csrf" value="{{.Admin.CSRF}}">
+  <input type="hidden" name="csrf" value="{{.Admin.CSRF}}">{{template "keepSort" .Admin}}
   <label>User name<input {{input}} name="username" autocapitalize="none" spellcheck="false" autocomplete="off" required value="{{.Admin.NewName}}"><span class="hint">2 to 63 letters, digits, . - _</span></label>
   <label>Email<input {{input}} name="email" type="email" autocomplete="off" value="{{.Admin.NewEmail}}"><span class="hint">optional, counts as confirmed</span></label>
   <label>Password<input {{input}} name="password" type="password" autocomplete="new-password" minlength="10"{{if not .Admin.Mail}} required{{end}}><span class="hint">at least 10 characters{{if .Admin.Mail}}; empty mails a link{{end}}</span></label>
@@ -124,7 +126,7 @@ var _ = must(pages.Parse(`
 <div {{card "header" "sectionHeader"}}>{{icon "link"}}<h2 {{card "title" "sectionTitle"}}>Invite links</h2></div>
 <div {{card "content" "sectionContent"}}>
 {{if .Admin.InviteLinks}}<form method="post" action="/admin/invite" class="form-grid columns">
-  <input type="hidden" name="csrf" value="{{.Admin.CSRF}}">
+  <input type="hidden" name="csrf" value="{{.Admin.CSRF}}">{{template "keepSort" .Admin}}
   <label>For<input {{input}} name="note" maxlength="100" value="{{.Admin.InviteNote}}"><span class="hint">a note for you, optional</span></label>
   <label>Works for<input {{input}} name="days" inputmode="numeric" value="{{.Admin.InviteDays}}"><span class="hint">days, 1 to 90</span></label>
   <label>Quota<input {{input}} name="quota" value="{{.Admin.InviteQuota}}" autocapitalize="none" spellcheck="false"><span class="hint">MB, 0 for no limit, or default</span></label>
@@ -134,7 +136,7 @@ var _ = must(pages.Parse(`
 {{range .Admin.Links}}<div class="setting">
   <div class="label"><p>{{if .Note}}{{.Note}}{{else}}Invite link{{end}}</p><p class="description">until {{.Expires}} · {{.Quota}}{{if .CreatedBy}} · by {{.CreatedBy}}{{end}}</p></div>
   <form method="post" action="/admin/invite/withdraw" class="controls">
-    <input type="hidden" name="csrf" value="{{$.Admin.CSRF}}"><input type="hidden" name="link" value="{{.ID}}">
+    <input type="hidden" name="csrf" value="{{$.Admin.CSRF}}">{{template "keepSort" $.Admin}}<input type="hidden" name="link" value="{{.ID}}">
     <button {{button "outline" "sm"}}>{{icon "x"}}Withdraw</button>
   </form>
 </div>{{end}}
@@ -160,7 +162,7 @@ var _ = must(pages.Parse(`
 {{range .Admin.Providers}}<div><dt>Provider {{.Name}}</dt><dd>{{if .Available}}reachable{{else}}not reached{{end}}</dd></div>{{end}}
 </dl>
 <form method="post" action="/admin/mail" class="setting">
-  <input type="hidden" name="csrf" value="{{.Admin.CSRF}}">
+  <input type="hidden" name="csrf" value="{{.Admin.CSRF}}">{{template "keepSort" .Admin}}
   <div class="label"><label for="testmail">Test mail</label></div>
   <div class="controls"><input id="testmail" {{input}} name="email" type="email" autocomplete="email" value="{{.Admin.SelfEmail}}" placeholder="you@example.org"><button {{button "outline" "default"}}>{{icon "send"}}Send</button></div>
 </form>
@@ -192,7 +194,7 @@ var _ = must(pages.Parse(`
 deleted for them too:</p><ul>{{range .Shared}}<li>{{.}}</li>{{end}}</ul></div></div>{{end}}
 {{if .HasPassword}}
 <form method="post" action="/admin/delete" class="form-grid">
-  <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="user" value="{{.Admin.DeleteID}}">
+  <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="user" value="{{.Admin.DeleteID}}">{{template "keepSort" .Admin}}
   <label>Your password ({{.Name}})<input {{input}} name="password" type="password" autocomplete="current-password" required autofocus></label>
   <button {{button "destructive" "default"}}>Delete {{.Admin.DeleteName}}</button>
 </form>
@@ -200,7 +202,7 @@ deleted for them too:</p><ul>{{range .Shared}}<li>{{.}}</li>{{end}}</ul></div></
 <div {{alert "default"}}>{{icon "info"}}<div {{alertDescription}}><p>Your own account signs in through a provider and has no password here. Set
 one on your account page first, or use <code>user delete</code> on the command line.</p></div></div>
 {{end}}
-<p class="small"><a class="go" href="/admin">{{icon "arrow-left"}}Back to the administration page</a></p>
+<p class="small"><a class="go" href="/admin{{.Admin.SortQuery "?"}}">{{icon "arrow-left"}}Back to the administration page</a></p>
 {{template "foot" .}}{{end}}
 `))
 
@@ -368,7 +370,7 @@ func (s *Server) adminData(r *http.Request, user *store.User, cookie string) (pa
 	if err != nil {
 		return pageData{}, err
 	}
-	order := accountSort(r.URL.Query().Get("sort"))
+	order := accountSort(r.FormValue("sort"))
 	sortAccounts(users, usage, order)
 	data := pageData{Title: "Administration", Nav: "admin", Name: user.Name, Avatar: avatarOf(user), CSRF: csrfToken(cookie), IsAdmin: true,
 		Admin: &adminPage{Overview: overviewOf(users, usage), Sort: order, Sorts: sortLinks(order), CSRF: csrfToken(cookie), Self: user.ID, SelfEmail: user.Email, PublicURL: s.cfg.PublicURL,
@@ -513,6 +515,12 @@ func days(d time.Duration) string {
 	return "day"
 }
 
+// adminDone goes back to the administration page after an action, with the accounts in the order they were in.
+func adminDone(w http.ResponseWriter, r *http.Request, done string) {
+	page := adminPage{Sort: accountSort(r.FormValue("sort"))}
+	http.Redirect(w, r, "/admin?done="+done+page.SortQuery("&"), http.StatusSeeOther)
+}
+
 // adminTarget finds the account a form of the administration page names by its id.
 func (s *Server) adminTarget(r *http.Request) (*store.User, error) {
 	id, err := strconv.ParseInt(r.PostFormValue("user"), 10, 64)
@@ -547,10 +555,10 @@ func (s *Server) adminSetDisabled(w http.ResponseWriter, r *http.Request, disabl
 	}
 	if disabled {
 		s.auditInfo(r.Context(), "account blocked on the administration page", "user", target.Name, "by", user.Name)
-		http.Redirect(w, r, "/admin?done=disable", http.StatusSeeOther)
+		adminDone(w, r, "disable")
 	} else {
 		s.auditInfo(r.Context(), "account unblocked on the administration page", "user", target.Name, "by", user.Name)
-		http.Redirect(w, r, "/admin?done=enable", http.StatusSeeOther)
+		adminDone(w, r, "enable")
 	}
 }
 
@@ -579,7 +587,7 @@ func (s *Server) adminQuota(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auditInfo(r.Context(), "quota set on the administration page", "user", target.Name, "by", user.Name, "quota", value)
-	http.Redirect(w, r, "/admin?done=quota", http.StatusSeeOther)
+	adminDone(w, r, "quota")
 }
 
 func quotaProblem(value string) string {
@@ -634,7 +642,7 @@ func (s *Server) adminInviteLink(w http.ResponseWriter, r *http.Request) {
 	s.auditInfo(r.Context(), "invite link made on the administration page", "by", user.Name, "days", n, "quota", quotaValue)
 	// redirected, so reloading the page does not make another link; the page shows this one once
 	shown := s.newLinks.put(hashToken(cookie), s.cfg.PublicURL+"/invite?token="+token)
-	http.Redirect(w, r, "/admin?done=invite&link="+shown, http.StatusSeeOther)
+	adminDone(w, r, "invite&link="+shown)
 }
 
 // shownOnce keeps values for one browser session to take once, within a few minutes.
@@ -699,7 +707,7 @@ func (s *Server) adminWithdrawInviteLink(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	s.auditInfo(r.Context(), "invite link withdrawn on the administration page", "by", user.Name)
-	http.Redirect(w, r, "/admin?done=withdraw", http.StatusSeeOther)
+	adminDone(w, r, "withdraw")
 }
 
 // adminPendingTarget finds the account waiting for approval that a form names; it answers itself when there is none.
@@ -741,7 +749,7 @@ func (s *Server) adminApprove(w http.ResponseWriter, r *http.Request) {
 	if target.EmailVerified {
 		s.send(target.Email, "Your BrainSpace sync account is ready", "Hello "+target.Name+",\n\nan administrator approved your account. Sign in from BrainSpace under Settings › Sync.\n")
 	}
-	http.Redirect(w, r, "/admin?done=approve", http.StatusSeeOther)
+	adminDone(w, r, "approve")
 }
 
 // adminReject deletes an account that waits for approval.
@@ -755,7 +763,7 @@ func (s *Server) adminReject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auditInfo(r.Context(), "registration rejected on the administration page; account deleted", "user", target.Name, "by", user.Name)
-	http.Redirect(w, r, "/admin?done=reject", http.StatusSeeOther)
+	adminDone(w, r, "reject")
 }
 
 // adminAddUser adds an account, as `user add` does: an address given counts as confirmed. Without a password, the
@@ -825,12 +833,12 @@ func (s *Server) adminAddUser(w http.ResponseWriter, r *http.Request) {
 	}
 	s.auditInfo(ctx, "account added on the administration page", "user", created.Name, "by", user.Name, "role", role)
 	if password != "" {
-		http.Redirect(w, r, "/admin?done=add", http.StatusSeeOther)
+		adminDone(w, r, "add")
 		return
 	}
 	s.mailTo(ctx, created, "reset", emailTTL, "Your BrainSpace sync account",
 		"an administrator made you an account on this BrainSpace sync server, with the user name "+created.Name+". Set its password with this link, which works for a day:", "/reset")
-	http.Redirect(w, r, "/admin?done=addmail", http.StatusSeeOther)
+	adminDone(w, r, "addmail")
 }
 
 // adminDeletePage asks for the administrator's password before deleting an account, and names the shared decks
@@ -869,7 +877,7 @@ func (s *Server) adminDeleteForm(w http.ResponseWriter, r *http.Request, status 
 	}
 	s.page(w, status, "adminDelete", pageData{Title: "Delete " + target.Name, Name: user.Name, Error: problem, IsAdmin: true,
 		CSRF: csrfToken(cookie), HasPassword: user.PasswordHash != "", Shared: shared,
-		Admin: &adminPage{DeleteID: target.ID, DeleteName: target.Name}})
+		Admin: &adminPage{Sort: accountSort(r.FormValue("sort")), DeleteID: target.ID, DeleteName: target.Name}})
 }
 
 // adminDelete deletes an account at once, as `user delete` does, once the administrator's own password is right.
@@ -909,7 +917,7 @@ func (s *Server) adminDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auditInfo(r.Context(), "account deleted on the administration page", "user", target.Name, "by", user.Name, "address", s.clientIP(r))
-	http.Redirect(w, r, "/admin?done=delete", http.StatusSeeOther)
+	adminDone(w, r, "delete")
 }
 
 // adminPassword mails the account a link to set a new password, the same link "Forgot your password?" sends. It goes
@@ -942,7 +950,7 @@ func (s *Server) adminPassword(w http.ResponseWriter, r *http.Request) {
 	s.mailTo(r.Context(), target, "reset", resetTTL, "Set a new password for BrainSpace sync",
 		"the administrator of this BrainSpace sync server asked for a link to set a new password for your account. This link works for an hour:", "/reset")
 	s.auditInfo(r.Context(), "password reset link mailed from the administration page", "user", target.Name, "by", user.Name)
-	http.Redirect(w, r, "/admin?done=password", http.StatusSeeOther)
+	adminDone(w, r, "password")
 }
 
 // adminMail sends a test mail through the configured mailer, to the address in the form or the administrator's own.
@@ -965,7 +973,7 @@ func (s *Server) adminMail(w http.ResponseWriter, r *http.Request) {
 	default:
 		s.send(to, "A test mail from your BrainSpace sync server", "Hello,\n\nthis is a test mail from the BrainSpace sync server. Mail works.")
 		s.auditInfo(r.Context(), "test mail sent from the administration page", "to", to, "by", user.Name)
-		http.Redirect(w, r, "/admin?done=mail", http.StatusSeeOther)
+		adminDone(w, r, "mail")
 	}
 }
 
