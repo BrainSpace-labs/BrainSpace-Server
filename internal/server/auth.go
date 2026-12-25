@@ -133,12 +133,12 @@ var pages = template.Must(template.New("pages").Funcs(componentFuncs).Parse(`
 <link rel="stylesheet" href="/assets/theme.css?v={{.Look}}">
 <link rel="stylesheet" href="/assets/components.css?v={{.Look}}">
 <link rel="stylesheet" href="/assets/pages.css?v={{.Look}}">
-</head><body>
-{{if .Nav}}<header class="topbar"><div>
+</head><body{{if not .Nav}} class="single"{{end}}>
+{{if .Nav}}<header class="topbar">
 <div class="brand"><img src="/assets/icon.svg?v={{.Look}}" alt=""><span>BrainSpace</span></div>
 <div class="who"><div><p class="name">{{.Name}}</p><p class="muted small">{{.Host}}</p></div><span class="avatar tint{{.Avatar.Tint}}" aria-hidden="true">{{.Avatar.Initials}}</span>
 <form method="post" action="/account/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button {{button "outline" "default"}}>{{icon "log-out"}}<span>Sign out</span></button></form></div>
-</div></header>
+</header>
 <main class="account">
 {{template "accountNav" .}}
 <div class="settingsBody">

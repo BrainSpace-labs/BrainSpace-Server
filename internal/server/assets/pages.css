@@ -1,7 +1,8 @@
 /* The layout of the server's own pages: one card under the logo, or the account site like the app's settings view.
    Colors and type come from theme.css, the controls from the app's shadcn components (components.css); this file
    only places them, as the app's own CSS modules do. */
-body { min-height: 100vh; display: grid; place-items: center; padding: 1.6rem; line-height: 1.5; }
+body { min-height: 100vh; line-height: 1.5; }
+body.single { display: grid; place-items: center; padding: 1.6rem; }
 main { width: 100%; max-width: 25rem; }
 .brand { display: flex; align-items: center; gap: 0.6667rem; justify-content: center; margin: 0 0 1.3333rem; font-weight: 700; font-size: 1.1rem; letter-spacing: -0.02em; }
 .brand img { width: 2.4rem; height: 2.4rem; }
@@ -43,16 +44,14 @@ main:not(.account) .form-grid > [data-slot='button'], .providers > [data-slot='b
 /* the account and administration pages: the logo and who is signed in on top, the sections at the left, and beside
    them the page with its title and its cards. A setting is a row of its label and description on the left and its
    control on the right. */
-body:has(> .topbar) { display: block; padding: 0; }
-.topbar { border-bottom: 1px solid var(--border); background: var(--sidebar-bg); }
-.topbar > div, main.account { max-width: 72rem; margin: 0 auto; padding-inline: 1.6rem; }
-.topbar > div { display: flex; align-items: center; justify-content: space-between; gap: 1.6rem; min-height: 4.2667rem; }
+.topbar, main.account { padding-inline: 1.6rem; }
+.topbar { display: flex; align-items: center; justify-content: space-between; gap: 1.6rem; min-height: 4.2667rem; border-bottom: 1px solid var(--border); background: var(--sidebar-bg); }
 .topbar .brand { margin: 0; }
 .topbar .brand img { width: 2.1333rem; height: 2.1333rem; }
 .topbar .who { text-align: right; }
 .topbar .who form { margin: 0 0 0 0.5333rem; }
 .topbar .who p { margin: 0; line-height: 1.35; }
-main.account { display: grid; grid-template-columns: 12.5rem minmax(0, 1fr); gap: 2.6667rem; align-items: start; padding-block: 2.6667rem; }
+main.account { max-width: none; display: grid; grid-template-columns: 12.5rem minmax(0, 1fr); gap: 2.6667rem; align-items: start; padding-block: 2.6667rem; }
 .pagehead { display: grid; gap: 0.3rem; }
 .pagehead h1 { font-size: 1.6rem; font-weight: 600; letter-spacing: -0.03em; line-height: 1.25; }
 .pagehead p { margin: 0; font-size: 0.95rem; }
@@ -82,6 +81,7 @@ main.account { display: grid; grid-template-columns: 12.5rem minmax(0, 1fr); gap
 .setting .label p { margin: 0; }
 .setting .description { margin: 0; color: var(--muted); font-size: 0.88rem; line-height: 1.55; font-weight: 400; }
 .controls { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 0.6rem; min-width: 0; max-width: 23rem; }
+form.setting > .controls { width: 23rem; }
 .controls [data-slot='input'] { flex: 1; min-width: 12rem; height: 2.25rem; }
 .entry { grid-template-columns: auto minmax(0, 1fr) auto; gap: 1.0667rem; padding: 1.0667rem 0; }
 .entry .label { gap: 0.15rem; }
@@ -92,8 +92,9 @@ main.account { display: grid; grid-template-columns: 12.5rem minmax(0, 1fr); gap
 .empty .description { color: var(--muted); font-size: 0.88rem; font-weight: 400; }
 .note { margin: 0; padding: 1.1rem 0; }
 .members { grid-column: 2 / -1; border-top: 1px solid var(--border); padding-top: 0.8rem; display: grid; gap: 0.2667rem; font-size: 0.88rem; font-weight: 400; }
-.members .row { min-height: 1.6rem; }
-.members .row > :first-child { margin-right: auto; }
+.members .row { justify-content: flex-start; min-height: 1.6rem; }
+.members .row > :first-child { flex: none; width: 14rem; overflow-wrap: anywhere; }
+.members .row > form { margin-left: auto; }
 @media (max-width: 48rem) {
   main.account { grid-template-columns: minmax(0, 1fr); gap: 1.6rem; padding-block: 1.3333rem; }
   .sidenav { position: static; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -104,10 +105,13 @@ main.account { display: grid; grid-template-columns: 12.5rem minmax(0, 1fr); gap
   .entry .controls { grid-column: 2; }
   .setting:not(.entry) { grid-template-columns: minmax(0, 1fr); gap: 0.7rem; }
   .setting .controls { justify-content: flex-start; max-width: none; }
+  form.setting > .controls { width: auto; }
+  .members .row > :first-child { flex: initial; width: auto; margin-right: auto; }
+  .members .row > form { margin-left: 0; }
 }
 @media (max-width: 30rem) {
-  body { padding: 1.2rem 0.8rem; }
-  .topbar > div, main.account { padding-inline: 1.0667rem; }
+  body.single { padding: 1.2rem 0.8rem; }
+  .topbar, main.account { padding-inline: 1.0667rem; }
   .topbar .who > div { display: none; }
   .sectionHeader { padding: 1rem 1.0667rem; }
   .sectionContent { padding-inline: 1.0667rem; }
