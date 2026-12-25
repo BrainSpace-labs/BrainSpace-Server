@@ -454,11 +454,13 @@ func (s *Server) accountLogout(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	http.Redirect(w, r, "/account/signed-out", http.StatusSeeOther)
+	http.Redirect(w, r, "/account", http.StatusSeeOther)
 }
 
-func (s *Server) signedOut(w http.ResponseWriter, _ *http.Request) {
-	s.message(w, http.StatusOK, "Signed out", "You are signed out of your account page.")
+// signedOut is where a provider sends the browser back to after signing out there: on to the sign-in page. The
+// address is registered at the providers, so it stays.
+func (s *Server) signedOut(w http.ResponseWriter, r *http.Request) {
+	http.Redirect(w, r, "/account", http.StatusSeeOther)
 }
 
 // --- the same as JSON, for the apps ---

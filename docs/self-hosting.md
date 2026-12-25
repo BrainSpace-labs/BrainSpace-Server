@@ -287,7 +287,8 @@ Everyone can manage their own account at `<PUBLIC_URL>/account` in a browser, si
 as the apps: change the user name, the email address (with the current password, confirmed by a link to the new
 address, with a notice to the old one) and the password (which signs out the other devices and cancels links sent
 by mail), and sign out, at the provider too where it supports that. The page keeps its own session in a cookie for 12 hours and checks a CSRF token on every form. To sign out at a
-provider, register `<PUBLIC_URL>/account/signed-out` there as a redirect address after sign-out.
+provider, register `<PUBLIC_URL>/account/signed-out` there as a redirect address after sign-out; it leads
+back to the sign-in page.
 
 Under it, the same pages show more of the account, with the same functions as the API: `/account/devices` lists the
 sign-ins (each app sign-in with its device name, when it began and was last used) and signs one of them out, as

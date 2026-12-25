@@ -9,6 +9,10 @@
   log. Without JavaScript, as before.
 - The account and administration pages use the full width of the window, with the account and a sign-out button in a
   bar on top.
+- Signing out of the account page leads straight to the sign-in page instead of a "Signed out" page, also after
+  signing out at a provider. Deleting an account at once ends at a page that says so.
+- The sign-in, account and invite pages take over the app's current colors and type and have icons too; the storage
+  page shows a bar. The icons are lucide's, with their license in `/licenses/third-party/lucide` of the image.
 
 ## 0.3.0 (2026-12-02)
 

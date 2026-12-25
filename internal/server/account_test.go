@@ -77,8 +77,20 @@ func TestTheAccountPageSession(t *testing.T) {
 				t.Fatal("an app's access token opens the account page")
 			}
 
-			if status, page, _ := post(t, window, f.server.URL+"/account/logout", url.Values{"csrf": {csrf}}); status != 200 || !strings.Contains(page, "Signed out") {
-				t.Fatalf("signing out: %d", status)
+			if status, _, _ := post(t, window, f.server.URL+"/account/logout", url.Values{"csrf": {"guessed"}}); status != http.StatusForbidden {
+				t.Fatalf("signing out with a wrong CSRF token: %d", status)
+			}
+			if _, page := get(t, window, f.server.URL+"/account"); !strings.Contains(page, "Your account") {
+				t.Fatal("signed out by a form with a wrong CSRF token")
+			}
+			status, page, res := post(t, window, f.server.URL+"/account/logout", url.Values{"csrf": {csrf}})
+			if status != 200 || res.Request.URL.Path != "/account" || !strings.Contains(page, `action="/login"`) || !strings.Contains(page, `name="password"`) {
+				t.Fatalf("signing out does not end at the sign-in form: %d %s\n%s", status, res.Request.URL, page)
+			}
+			for _, c := range window.Jar.Cookies(u) {
+				if c.Name == accountCookie {
+					t.Fatal("the browser session cookie is still in the window after signing out")
+				}
 			}
 			if _, page := get(t, window, f.server.URL+"/account"); strings.Contains(page, "Your account") {
 				t.Fatal("still signed in after signing out")
@@ -301,6 +313,32 @@ func TestSigningOutAtTheProviderToo(t *testing.T) {
 	res.Body.Close()
 	if csp = res.Header.Get("Content-Security-Policy"); !strings.Contains(csp, idp.server.URL) {
 		t.Fatalf("the pages may not go on to the provider's sign-out: %s", csp)
+	}
+}
+
+func TestSigningOutWithOnlyAProviderWaitsForAClick(t *testing.T) {
+	idp := newIssuer(t)
+	f := start(t, "", func(c *config.Config) {
+		withProviderConfig(idp)(c)
+		c.Auth.Local.Enabled = false
+	})
+	window := browser()
+	get(t, window, f.server.URL+"/account")
+	_, page := get(t, window, f.server.URL+"/oidc/idp/start?account=1")
+	if !strings.Contains(page, "Your account") {
+		t.Fatalf("signing in through the provider:\n%s", page)
+	}
+	status, page, res := post(t, window, f.server.URL+"/account/logout", url.Values{"csrf": {formValue(page, "csrf")}})
+	if status != 200 || res.Request.URL.String() != f.server.URL+"/account" || !strings.Contains(page, `href="/oidc/idp/start?account=1"`) || strings.Contains(page, `name="password"`) {
+		t.Fatalf("after signing out: %d %s\n%s", status, res.Request.URL, page)
+	}
+	res, err := window.Get(f.server.URL + "/account/signed-out")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 200 || res.Request.URL.String() != f.server.URL+"/account" {
+		t.Fatalf("back from signing out at the provider: %d %s", res.StatusCode, res.Request.URL)
 	}
 }
 

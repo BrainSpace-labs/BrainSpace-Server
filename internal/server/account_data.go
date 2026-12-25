@@ -306,7 +306,7 @@ func (s *Server) accountDelete(w http.ResponseWriter, r *http.Request) {
 		}
 		http.SetCookie(w, &http.Cookie{Name: accountCookie, Path: "/", MaxAge: -1})
 		if at.IsZero() {
-			http.Redirect(w, r, "/account/signed-out", http.StatusSeeOther)
+			s.message(w, http.StatusOK, "Account deleted", "Your account and the decks it owned are deleted.")
 			return
 		}
 		s.message(w, http.StatusOK, "Account to be deleted", "You are signed out everywhere. The account is deleted for good on "+
