@@ -134,22 +134,24 @@ var pages = template.Must(template.New("pages").Funcs(componentFuncs).Parse(`
 <link rel="stylesheet" href="/assets/components.css?v={{.Look}}">
 <link rel="stylesheet" href="/assets/pages.css?v={{.Look}}">
 </head><body>
-{{if .Nav}}<main class="account">
+{{if .Nav}}<header class="topbar"><div>
 <div class="brand"><img src="/assets/icon.svg?v={{.Look}}" alt=""><span>BrainSpace</span></div>
-<header class="pagehead"><h1>{{.Title}}</h1><p class="muted small">{{.Name}} on {{.Host}}</p></header>
-<div class="settings">
+<div class="who"><div><p class="name">{{.Name}}</p><p class="muted small">{{.Host}}</p></div><span class="avatar tint{{.Avatar.Tint}}" aria-hidden="true">{{.Avatar.Initials}}</span>
+<form method="post" action="/account/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button {{button "outline" "default"}}>{{icon "log-out"}}<span>Sign out</span></button></form></div>
+</div></header>
+<main class="account">
 {{template "accountNav" .}}
 <div class="settingsBody">
+<div class="pagehead"><h1>{{.Title}}</h1>{{if .Lead}}<p class="muted">{{.Lead}}</p>{{end}}</div>
 {{else}}<main>
 <div class="brand"><img src="/assets/icon.svg?v={{.Look}}" alt=""><span>BrainSpace</span></div>
 <div {{card "" "page"}}>{{end}}{{end}}
 
-{{define "foot"}}{{if .Nav}}</div>
+{{define "foot"}}{{if not .Nav}}</div>
 </div>
-{{else}}</div>
-</div>{{end}}
-<p class="muted small foot">Your decks are encrypted on your device. This server cannot read them.</p>
-</main></body></html>{{end}}
+{{end}}<p class="muted small foot">Your decks are encrypted on your device. This server cannot read them.</p>
+{{if .Nav}}</div>
+{{end}}</main></body></html>{{end}}
 
 {{define "error"}}{{if .}}<div {{alert "destructive"}}>{{icon "circle-alert"}}<div {{alertDescription}}>{{.}}</div></div>{{end}}{{end}}
 {{define "info"}}{{if .}}<div {{alert "default"}}>{{icon "info"}}<div {{alertDescription}}>{{.}}</div></div>{{end}}{{end}}
@@ -347,6 +349,9 @@ type pageData struct {
 	// Nav names the section of the account site a page stands for, "" for the pages outside it; it lays the page
 	// out like the app's settings view, with the sidebar of the account site's sections
 	Nav string
+	// Lead is the line under the title of such a page, and Avatar the account's in its top bar
+	Lead   string
+	Avatar avatar
 	// the lists the account pages show: the account's sign-ins, its linked identities and the providers not linked
 	// yet, its own decks with their sizes, and its documents with their members
 	Sessions   []sessionRow

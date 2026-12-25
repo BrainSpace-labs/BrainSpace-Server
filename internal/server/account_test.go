@@ -50,7 +50,7 @@ func TestTheAccountPageSession(t *testing.T) {
 			if !found {
 				t.Fatalf("the session cookie: %v", cookie)
 			}
-			if _, page := get(t, window, f.server.URL+"/account"); !strings.Contains(page, "ada on") || strings.Contains(page, "bob") {
+			if _, page := get(t, window, f.server.URL+"/account"); !strings.Contains(page, `<p class="name">ada</p>`) || strings.Contains(page, "bob") {
 				t.Fatalf("the account page:\n%s", page)
 			}
 

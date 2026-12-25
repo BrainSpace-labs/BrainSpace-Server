@@ -77,16 +77,15 @@ var _ = must(pages.Parse(`
 </div>
 </div>
 </section>
-<section {{card "" "section"}}>
-<div {{card "header" "sectionHeader"}}>{{icon "globe"}}<h2 {{card "title" "sectionTitle"}}>This browser</h2></div>
+{{if .SignOutAt}}<section {{card "" "section"}}>
 <div {{card "content" "sectionContent"}}>
 <form method="post" action="/account/logout" class="setting">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
-  <div class="label"><p>Sign out</p><p class="description">Ends the sign-in of this browser on this server.</p></div>
-  <div class="controls"><button {{button "outline" "default"}} name="at" value="">{{icon "log-out"}}Sign out</button>{{if .SignOutAt}}<button {{button "outline" "default"}} name="at" value="provider">Sign out at {{.SignOutAt}} too</button>{{end}}</div>
+  <div class="label"><p>Sign out at {{.SignOutAt}} too</p><p class="description">Ends the sign-in of this browser here and there.</p></div>
+  <div class="controls"><button {{button "outline" "default"}} name="at" value="provider">{{icon "log-out"}}Sign out</button></div>
 </form>
 </div>
-</section>
+</section>{{end}}
 {{template "foot" .}}{{end}}
 `))
 
@@ -163,7 +162,7 @@ var accountNotices = map[string]string{
 }
 
 func (s *Server) accountPage(w http.ResponseWriter, r *http.Request, status int, user *store.User, cookie, done, problem string) {
-	data := pageData{Title: "Your account", Nav: "account", Name: user.Name, DisplayName: user.DisplayName, Email: user.Email, Confirmed: user.EmailVerified, Error: problem,
+	data := pageData{Title: "Your account", Nav: "account", Name: user.Name, Avatar: avatarOf(user), DisplayName: user.DisplayName, Email: user.Email, Confirmed: user.EmailVerified, Error: problem,
 		Info: accountNotices[done], CSRF: csrfToken(cookie), HasPassword: user.PasswordHash != "",
 		IsAdmin: user.Role == store.RoleAdmin}
 	if provider, _ := s.browserProvider(r.Context(), cookie); provider != nil {

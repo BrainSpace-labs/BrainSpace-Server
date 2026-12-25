@@ -40,21 +40,31 @@ main:not(.account) .form-grid > [data-slot='button'], .providers > [data-slot='b
 .or { display: flex; align-items: center; gap: 0.8rem; color: var(--muted); }
 .or::before, .or::after { content: ''; flex: 1; border-top: 1px solid var(--border); }
 
-/* the account and administration pages, laid out like the app's settings view: the sections in a sidebar, one card
-   per section, and every setting a row of its label and description on the left and its control on the right */
-main.account { max-width: 72rem; align-self: start; }
-main.account .brand { justify-content: flex-start; }
-.pagehead { display: grid; gap: 0.3rem; margin: 0 0 1.6rem; }
-.pagehead h1 { font-size: 1.5rem; font-weight: 600; letter-spacing: -0.03em; }
-.pagehead p { margin: 0; overflow-wrap: anywhere; }
-.settings { display: grid; grid-template-columns: 13.125rem minmax(0, 1fr); gap: 1.6rem; align-items: start; }
-.sidenav { display: flex; flex-direction: column; gap: 0.3rem; padding: 0.7rem; border: 1px solid var(--border); border-radius: 0.8rem; background: var(--sidebar-bg); }
-.sidenav a:not([data-slot]) { display: flex; align-items: center; gap: 0.7rem; padding: 0.7rem 0.8rem; border-radius: 0.4rem; color: var(--muted); font-weight: 400; }
+/* the account and administration pages: the logo and who is signed in on top, the sections at the left, and beside
+   them the page with its title and its cards. A setting is a row of its label and description on the left and its
+   control on the right. */
+body:has(> .topbar) { display: block; padding: 0; }
+.topbar { border-bottom: 1px solid var(--border); background: var(--sidebar-bg); }
+.topbar > div, main.account { max-width: 72rem; margin: 0 auto; padding-inline: 1.6rem; }
+.topbar > div { display: flex; align-items: center; justify-content: space-between; gap: 1.6rem; min-height: 4.2667rem; }
+.topbar .brand { margin: 0; }
+.topbar .brand img { width: 2.1333rem; height: 2.1333rem; }
+.topbar .who { text-align: right; }
+.topbar .who form { margin: 0 0 0 0.5333rem; }
+.topbar .who p { margin: 0; line-height: 1.35; }
+main.account { display: grid; grid-template-columns: 12.5rem minmax(0, 1fr); gap: 2.6667rem; align-items: start; padding-block: 2.6667rem; }
+.pagehead { display: grid; gap: 0.3rem; }
+.pagehead h1 { font-size: 1.6rem; font-weight: 600; letter-spacing: -0.03em; line-height: 1.25; }
+.pagehead p { margin: 0; font-size: 0.95rem; }
+.sidenav { position: sticky; top: 2.6667rem; display: flex; flex-direction: column; gap: 0.2rem; }
+.sidenav hr { width: 100%; margin: 0.5333rem 0; border: 0; border-top: 1px solid var(--border); }
+.sidenav a:not([data-slot]) { display: flex; align-items: center; gap: 0.7rem; padding: 0.55rem 0.8rem; border-radius: 0.5333rem; color: var(--muted); font-weight: 400; }
 .sidenav a svg { flex-shrink: 0; }
-.sidenav a:hover { text-decoration: none; background: var(--accent-soft); }
+.sidenav a:hover { text-decoration: none; background: var(--surface-2); }
 .sidenav a.on:not([data-slot]) { background: var(--accent-soft); color: var(--accent-on-soft); font-weight: 500; }
 .settingsBody { display: grid; gap: 1.6rem; min-width: 0; container-type: inline-size; }
 .settingsBody > * { min-width: 0; }
+.settingsBody .foot { margin: 0; text-align: left; }
 
 /* the app's SettingsSection: a card with a header and rows of settings */
 .section { gap: 0; padding: 0; overflow: hidden; }
@@ -72,22 +82,33 @@ main.account .brand { justify-content: flex-start; }
 .setting .label p { margin: 0; }
 .setting .description { margin: 0; color: var(--muted); font-size: 0.88rem; line-height: 1.55; font-weight: 400; }
 .controls { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 0.6rem; min-width: 0; max-width: 23rem; }
-.controls input { flex: 1; min-width: 12rem; }
+.controls [data-slot='input'] { flex: 1; min-width: 12rem; height: 2.25rem; }
+.entry { grid-template-columns: auto minmax(0, 1fr) auto; gap: 1.0667rem; padding: 1.0667rem 0; }
+.entry .label { gap: 0.15rem; }
+.entry .mark, .empty .mark { background: var(--surface-2); color: var(--muted); }
+.empty { display: grid; justify-items: center; gap: 0.2667rem; padding: 3.2rem 1rem; text-align: center; }
+.empty p { margin: 0; font-weight: 500; }
+.empty .mark { margin-bottom: 0.8rem; }
+.empty .description { color: var(--muted); font-size: 0.88rem; font-weight: 400; }
 .note { margin: 0; padding: 1.1rem 0; }
-.members { border-top: 1px solid var(--border); margin-top: 0.5333rem; padding-top: 0.5333rem; display: grid; gap: 0.2667rem; font-size: 0.88rem; font-weight: 400; }
+.members { grid-column: 2 / -1; border-top: 1px solid var(--border); padding-top: 0.8rem; display: grid; gap: 0.2667rem; font-size: 0.88rem; font-weight: 400; }
 .members .row { min-height: 1.6rem; }
 .members .row > :first-child { margin-right: auto; }
 @media (max-width: 48rem) {
-  .settings { grid-template-columns: minmax(0, 1fr); }
-  .sidenav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  main.account { grid-template-columns: minmax(0, 1fr); gap: 1.6rem; padding-block: 1.3333rem; }
+  .sidenav { position: static; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .sidenav a:not([data-slot]) { flex-direction: column; justify-content: center; gap: 0.35rem; padding: 0.6rem 0.2rem; font-size: 0.8rem; text-align: center; }
+  .sidenav hr { display: none; }
 }
 @container (max-width: 35rem) {
-  .setting { grid-template-columns: minmax(0, 1fr); gap: 0.7rem; }
+  .entry .controls { grid-column: 2; }
+  .setting:not(.entry) { grid-template-columns: minmax(0, 1fr); gap: 0.7rem; }
   .setting .controls { justify-content: flex-start; max-width: none; }
 }
 @media (max-width: 30rem) {
   body { padding: 1.2rem 0.8rem; }
+  .topbar > div, main.account { padding-inline: 1.0667rem; }
+  .topbar .who > div { display: none; }
   .sectionHeader { padding: 1rem 1.0667rem; }
   .sectionContent { padding-inline: 1.0667rem; }
 }
@@ -100,8 +121,12 @@ main.account .brand { justify-content: flex-start; }
 .usage.close rect { fill: var(--hard); }
 .usage.full rect { fill: var(--again); }
 .usage.full p > :last-child { color: var(--again); font-weight: 600; }
-.total { display: grid; gap: 0.6rem; padding: 1.3rem 0; border-bottom: 1px solid var(--border); }
-.total .label { margin: 0; font-size: 0.95rem; font-weight: 500; }
+.total { padding: 1.3rem 0; }
+.total .usage { gap: 0.8rem; }
+.total .usage p { align-items: baseline; }
+.total .usage p > :first-child { font-size: 1.5rem; font-weight: 600; letter-spacing: -0.02em; }
+.total .usage .muted { font-size: 0.95rem; font-weight: 400; letter-spacing: 0; }
+.total .usage [data-slot='progress'] { height: 0.5333rem; }
 
 /* the administration page: numbers at the top */
 .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.0667rem; margin: 0; }
