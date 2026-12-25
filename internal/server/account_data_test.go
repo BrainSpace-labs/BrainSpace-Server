@@ -479,8 +479,10 @@ func TestImageFilesNoDocumentListsAreRemoved(t *testing.T) {
 			staleUpload := filepath.Join(images, image+".tmp-1")
 			runningUpload := filepath.Join(images, image+".tmp-2")
 			otherFile := filepath.Join(images, "notes.txt")
+			oldOtherFile := filepath.Join(images, "notes.tmp-backup")
+			oldFolder := filepath.Join(images, image+".tmp-3")
 			deletedDoc := filepath.Join(mediaDir(f.cfg.DataDir, doc.PK+1000), strings.Repeat("ef", 32))
-			for _, path := range []string{unlisted, staleUpload, runningUpload, otherFile, deletedDoc} {
+			for _, path := range []string{unlisted, staleUpload, runningUpload, otherFile, oldOtherFile, deletedDoc} {
 				if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 					t.Fatal(err)
 				}
@@ -489,8 +491,13 @@ func TestImageFilesNoDocumentListsAreRemoved(t *testing.T) {
 				}
 			}
 			old := time.Now().Add(-25 * time.Hour)
-			if err := os.Chtimes(staleUpload, old, old); err != nil {
+			if err := os.Mkdir(oldFolder, 0o750); err != nil {
 				t.Fatal(err)
+			}
+			for _, path := range []string{staleUpload, oldOtherFile, oldFolder} {
+				if err := os.Chtimes(path, old, old); err != nil {
+					t.Fatal(err)
+				}
 			}
 
 			if err := f.srv.removeUnlistedImages(ctx); err != nil {
@@ -501,7 +508,7 @@ func TestImageFilesNoDocumentListsAreRemoved(t *testing.T) {
 					t.Errorf("%s is left: %v", filepath.Base(path), err)
 				}
 			}
-			for _, path := range []string{filepath.Join(images, image), runningUpload, otherFile, deletedDoc} {
+			for _, path := range []string{filepath.Join(images, image), runningUpload, otherFile, oldOtherFile, oldFolder, deletedDoc} {
 				if _, err := os.Stat(path); err != nil {
 					t.Errorf("%s is removed: %v", filepath.Base(path), err)
 				}

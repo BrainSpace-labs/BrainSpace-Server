@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/BrainSpace-app/BrainSpace-Server/internal/store"
@@ -498,9 +497,11 @@ func removeImageFolders(ctx context.Context, st *store.Store, dataDir string, pk
 	return errors.Join(errs...)
 }
 
-// staleUpload is how old a temporary upload file is when no upload writes to it any more, even a slow one or one cut
-// off by a crash of the server.
+// staleUpload is how long nothing was written to a temporary upload file when no upload writes to it any more, beyond
+// the longest time an upload may take.
 const staleUpload = 24 * time.Hour
+
+var temporaryPattern = regexp.MustCompile(`^[0-9a-f]{32,128}\.tmp-[0-9]+$`)
 
 // removeUnlistedImages removes the image files of existing documents that the database does not list, such as one
 // whose deletion was noted but whose file could not be removed then, and the temporary files of old uploads. The
@@ -542,9 +543,10 @@ func (s *Server) removeUnlistedOf(ctx context.Context, doc *store.Doc) error {
 	for _, file := range files {
 		name := file.Name()
 		switch {
+		case !file.Type().IsRegular():
 		case mediaPattern.MatchString(name) && !listed[name]:
 			errs = append(errs, s.removeUnlisted(ctx, doc, name))
-		case strings.Contains(name, ".tmp-") && isOlder(file, staleUpload):
+		case temporaryPattern.MatchString(name) && isOlder(file, staleUpload+bodyTimeoutFor(s.cfg.MaxUploadBytes)):
 			errs = append(errs, ignoreGone(os.Remove(filepath.Join(mediaDir(s.cfg.DataDir, doc.PK), name))))
 		}
 	}
