@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 )
 
 func (s *session) proofs() map[string]string {
@@ -70,5 +71,44 @@ func TestMembersCarryAProof(t *testing.T) {
 		}
 		p.ada.expect(204, "DELETE", "/docs/"+space+"/members/dave", nil)
 		p.dave.join(404, linkID(1), keyID)
+	})
+}
+
+func TestJoiningKeepsTheProofOfTheInvitation(t *testing.T) {
+	eachDatabase(t, func(t *testing.T, database string) {
+		p := spaceOwners(t, database, nil)
+		p.ada.makeLink(linkID(1), "write", nil, nil)
+		invited, sent := strings.Repeat("a", 43), strings.Repeat("b", 43)
+		for _, name := range []string{"bob", "dave"} {
+			p.ada.expect(202, "PUT", "/docs/"+space+"/members/"+name+"?invite=1", shareBody("read", keyID))
+			p.ada.expect(204, "PUT", "/docs/"+space+"/members/"+name+"/proof", []byte(`{"proof":"`+invited+`"}`))
+		}
+		p.dave.join(200, linkID(1), keyID)
+		p.bob.expect(200, "POST", "/links/"+linkID(1)+"/join", joinWithProof(sent))
+		if got := p.ada.proofs(); got["dave member"] != invited || got["bob member"] != sent {
+			t.Fatalf("the proofs after joining: %v", got)
+		}
+	})
+}
+
+func TestTheLookupLimitDoesNotCountMembers(t *testing.T) {
+	eachDatabase(t, func(t *testing.T, database string) {
+		p := spaceOwners(t, database, nil)
+		p.ada.expect(204, "PUT", "/docs/"+space+"/members/bob", shareBody("write", keyID))
+		p.ada.expect(202, "PUT", "/docs/"+space+"/members/carol?invite=1", shareBody("read", keyID))
+		p.f.srv.lookups = newLimiter(1, time.Minute)
+		proof := []byte(`{"proof":"` + strings.Repeat("a", 43) + `"}`)
+		for range 5 {
+			for _, name := range []string{"bob", "carol"} {
+				p.ada.expect(204, "PUT", "/docs/"+space+"/members/"+name+"/proof", proof)
+				p.ada.expect(200, "GET", "/users/"+name+"/key", nil)
+			}
+			p.bob.expect(200, "GET", "/users/ada/key", nil)
+		}
+		p.ada.expect(200, "GET", "/users/dave/key", nil)
+		p.ada.expect(429, "GET", "/users/dave/key", nil)
+		p.ada.expect(429, "GET", "/users/nobody/key", nil)
+		p.carol.expect(200, "GET", "/users/bob/key", nil)
+		p.carol.expect(429, "GET", "/users/bob/key", nil)
 	})
 }

@@ -101,7 +101,7 @@ components:
       description: The body did not arrive in time (see the self-hosting guide); sending it again may work.
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     TooManyLookups:
-      description: "The account named too many other users within a minute (RATE_LIMIT per account); Retry-After tells when to try again."
+      description: "The account named too many other users within a minute (RATE_LIMIT per account); Retry-After tells when to try again. Someone the account shares a document with, or invited to one of its own, does not count."
       headers: { Retry-After: { schema: { type: integer } } }
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 paths:
@@ -640,7 +640,8 @@ paths:
         Only for a document named `s-<uuid>`. Its updates, images, keys, links, invitations and memberships are gone
         for good and count for nobody's storage. The apps of the owner and the members get `event: doc`, find the
         document gone and keep what they have as an ordinary space; the apps of the people invited get
-        `event: invitations`. The app calls this once everything in the space is in the owner's own documents.
+        `event: invitations`. The app calls this once everything in the space is in the owner's own documents. The id
+        does not come back: a late upload to it from the owner or a member gets 404.
       responses:
         "204": { description: Deleted }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -663,6 +664,7 @@ paths:
       responses:
         "200": { description: The update's number, content: { application/json: { schema: { type: object, properties: { seq: { type: integer } } } } } }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { description: The shared space was deleted or the caller is no longer a member; it is not created again. }
         "408": { $ref: "#/components/responses/TooSlow" }
         "413": { description: Larger than the server allows for one upload. }
         "429": { $ref: "#/components/responses/TooManyWrites" }
@@ -770,7 +772,7 @@ paths:
       - { name: key, in: path, required: true, schema: { type: string, pattern: "^[0-9a-f]{8,64}$" } }
     put:
       summary: Store a key of the document, wrapped for members
-      description: The body maps user names to the wrapped key (base64). A member stores their own copy; only the owner stores copies for others, e.g. a new key after ending a share. A key the owner did not have yet deletes the document's share links, which lack it (feature `share-links`): make new ones after it.
+      description: "The body maps user names to the wrapped key (base64). A member stores their own copy; only the owner stores copies for others, e.g. a new key after ending a share. A key the owner did not have yet deletes the document's share links, which lack it (feature `share-links`): make new ones after it."
       requestBody: { content: { application/json: { schema: { type: object, additionalProperties: { type: string } } } } }
       responses:
         "204": { description: Stored }
@@ -926,7 +928,7 @@ paths:
         "400": { description: "The body is not valid, or the document has 100 links that work." }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
-        "409": { description: A link of that id exists. }
+        "409": { description: A link of that id exists or existed. An id is never used again. }
         "507": { description: The storage of the document's owner is full. }
     delete:
       summary: Revoke a share link (feature `share-links`, owner only)
@@ -1033,7 +1035,8 @@ paths:
       summary: Accept an invitation; the caller becomes a member with the role offered
       description: |
         An invitation with the role `owner` (feature `transfer-ownership`) transfers the document: the caller becomes
-        its owner, the old owner a member with `write`, and the document's bytes count toward the caller's storage.
+        its owner, the old owner a member with `write`, and the document's bytes count toward the caller's storage. The
+        document's share links end: they hold the old owner's keys.
       responses:
         "204": { description: Accepted; the deck's updates and keys are the caller's to read now }
         "404": { description: There is no such invitation }

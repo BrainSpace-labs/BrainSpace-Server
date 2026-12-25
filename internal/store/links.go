@@ -59,9 +59,19 @@ func optionalCount(n sql.NullInt64) *int64 {
 // lockDoc makes changes to a document's members, keys and links wait for each other on Postgres; ErrNotFound when
 // the document is gone.
 func (s *Store) lockDoc(ctx context.Context, tx *sql.Tx, docPK int64) error {
+	return s.lockDocRow(ctx, tx, docPK, ` FOR NO KEY UPDATE`)
+}
+
+// lockDocToDelete is lockDoc for a transaction that deletes the document. It also waits for uploads that inserted a
+// row of the document already, which lockDoc lets run and which would wait for the delete while it waits for them.
+func (s *Store) lockDocToDelete(ctx context.Context, tx *sql.Tx, docPK int64) error {
+	return s.lockDocRow(ctx, tx, docPK, ` FOR UPDATE`)
+}
+
+func (s *Store) lockDocRow(ctx context.Context, tx *sql.Tx, docPK int64, lock string) error {
 	query := `SELECT pk FROM docs WHERE pk = ?`
 	if s.postgres {
-		query += ` FOR NO KEY UPDATE`
+		query += lock
 	}
 	return notFound(s.row(ctx, tx, query, docPK).Scan(&docPK))
 }
@@ -75,6 +85,9 @@ func (s *Store) deleteLinks(ctx context.Context, tx *sql.Tx, docPK int64, condit
 	if err := s.row(ctx, tx, `SELECT COUNT(*), COALESCE(SUM(length(data)), 0) FROM doc_links WHERE doc_pk = ? AND `+condition, args...).Scan(&links, &size); err != nil || links == 0 {
 		return 0, err
 	}
+	if err := s.endLinks(ctx, tx, `doc_pk = ? AND `+condition, args...); err != nil {
+		return 0, err
+	}
 	if _, err := s.exec(ctx, tx, `DELETE FROM doc_links WHERE doc_pk = ? AND `+condition, args...); err != nil {
 		return 0, err
 	}
@@ -82,8 +95,14 @@ func (s *Store) deleteLinks(ctx context.Context, tx *sql.Tx, docPK int64, condit
 	return links, err
 }
 
+// endLinks keeps the ids of the links that match the condition from being used again.
+func (s *Store) endLinks(ctx context.Context, tx *sql.Tx, condition string, args ...any) error {
+	_, err := s.exec(ctx, tx, `INSERT INTO ended_links (id) SELECT id FROM doc_links WHERE `+condition+` ON CONFLICT DO NOTHING`, args...)
+	return err
+}
+
 // AddLink adds a link the owner made; its data counts for their storage as an update does. ErrConflict when a link of
-// that id exists, ErrNotFound when the user does not own the document any more, ErrQuota as for AddUpdate.
+// that id exists or existed, ErrNotFound when the user does not own the document any more, ErrQuota as for AddUpdate.
 func (s *Store) AddLink(ctx context.Context, doc *Doc, ownerID int64, link ShareLink, defaultQuota int64) error {
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		// the owner's row before the document's, in the order of the other writes
@@ -117,6 +136,12 @@ func (s *Store) AddLink(ctx context.Context, doc *Doc, ownerID int64, link Share
 			link.ID, doc.PK, link.Role, link.ProofHash, link.Data, now(), expires, uses)
 		if err != nil {
 			return err
+		}
+		// after the insert, which waits for a transaction that is deleting the link of that id
+		if ended, err := s.exists(ctx, tx, `SELECT 1 FROM ended_links WHERE id = ?`, link.ID); err != nil {
+			return err
+		} else if ended {
+			return ErrConflict
 		}
 		_, err = s.exec(ctx, tx, `UPDATE docs SET bytes = bytes + ? WHERE pk = ?`, len(link.Data), doc.PK)
 		return err
@@ -234,7 +259,7 @@ func (s *Store) blockedBetween(ctx context.Context, db queryer, user *User, othe
 // app made (empty for none; one given again replaces the one before), and takes one of the
 // link's uses. It returns the role they have now and whether they were no member before. A member keeps their role,
 // takes no use and only gets the keys they lack. An open invitation to the document ends; when it offered write,
-// they get that. Errors: ErrNotFound as OpenLink, ErrConflict when the user has another document of that id,
+// they get that, and without a memberProof they keep the proof stored with it. Errors: ErrNotFound as OpenLink, ErrConflict when the user has another document of that id,
 // ErrKeysOutdated when the keys lack the document's newest.
 func (s *Store) Join(ctx context.Context, id, proofHash string, user *User, keys []DocKey, memberProof string) (link *OpenedLink, joined bool, err error) {
 	err = s.tx(ctx, func(tx *sql.Tx) error {
@@ -278,8 +303,12 @@ func (s *Store) Join(ctx context.Context, id, proofHash string, user *User, keys
 				return ErrNotFound
 			}
 		}
-		if link.MemberRole, err = s.roleOnJoining(ctx, tx, link.Doc.PK, user.ID, link.Role); err != nil {
+		var invitedProof string
+		if link.MemberRole, invitedProof, err = s.endInvitation(ctx, tx, link.Doc.PK, user.ID, link.Role); err != nil {
 			return err
+		}
+		if memberProof == "" {
+			memberProof = invitedProof
 		}
 		if _, err := s.exec(ctx, tx, `INSERT INTO doc_members (doc_pk, user_id, doc_id, role, proof) VALUES (?, ?, ?, ?, ?)`, link.Doc.PK, user.ID, link.Doc.ID, link.MemberRole, memberProof); err != nil {
 			return err
@@ -345,17 +374,18 @@ func (s *Store) addMissingKeys(ctx context.Context, tx *sql.Tx, docPK, userID in
 	return s.putDocKeys(ctx, tx, docPK, userID, missing)
 }
 
-// roleOnJoining ends an open invitation of the user and returns the role they join with.
-func (s *Store) roleOnJoining(ctx context.Context, tx *sql.Tx, docPK, userID int64, linkRole string) (string, error) {
+// endInvitation ends an open invitation of the user who joins through a link with the given role, and returns the role
+// they join with and the proof stored with the invitation.
+func (s *Store) endInvitation(ctx context.Context, tx *sql.Tx, docPK, userID int64, linkRole string) (role, proof string, err error) {
 	var invited string
-	err := s.row(ctx, tx, `DELETE FROM doc_invitations WHERE doc_pk = ? AND user_id = ? RETURNING role`, docPK, userID).Scan(&invited)
+	err = s.row(ctx, tx, `DELETE FROM doc_invitations WHERE doc_pk = ? AND user_id = ? RETURNING role, proof`, docPK, userID).Scan(&invited, &proof)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return "", err
+		return "", "", err
 	}
 	if invited == "write" {
-		return "write", nil
+		return "write", proof, nil
 	}
-	return linkRole, nil
+	return linkRole, proof, nil
 }
 
 // changeRole changes the role of a member who is not the owner, and tells whether there is one. Someone who loses

@@ -23,7 +23,7 @@ func TestTheMigrationCountsTheLinksThatAreThere(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"d-11111111-2222-4333-8444-555555555555", "s-11111111-2222-4333-8444-555555555555"} {
-		doc, err := s.EnsureDoc(ctx, ada.ID, id)
+		doc, err := docFromBefore(ctx, s, ada.ID, id)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -61,7 +61,7 @@ func TestTheShareLinksMigrationKeepsWhatIsThere(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc, err := s.EnsureDoc(ctx, ada.ID, "d-11111111-2222-4333-8444-555555555555")
+	doc, err := docFromBefore(ctx, s, ada.ID, "d-11111111-2222-4333-8444-555555555555")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,4 +94,15 @@ func TestTheShareLinksMigrationKeepsWhatIsThere(t *testing.T) {
 	if links, err := s.Links(ctx, doc); err != nil || len(links) != 0 {
 		t.Fatalf("the links of a deleted document: %v %v", links, err)
 	}
+}
+
+// docFromBefore makes a document in a database from before the later migrations, which EnsureDoc needs.
+func docFromBefore(ctx context.Context, s *Store, owner int64, id string) (*Doc, error) {
+	if _, err := s.Exec(ctx, "INSERT INTO docs (id, owner_id, created_at) VALUES (?, ?, 1)", id, owner); err != nil {
+		return nil, err
+	}
+	if _, err := s.Exec(ctx, "INSERT INTO doc_members (doc_pk, user_id, doc_id, role) SELECT pk, owner_id, id, 'owner' FROM docs WHERE id = ?", id); err != nil {
+		return nil, err
+	}
+	return s.Doc(ctx, owner, id)
 }

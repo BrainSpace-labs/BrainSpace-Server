@@ -395,14 +395,14 @@ func TestJoiningNeedsTheNewestKey(t *testing.T) {
 			t.Fatalf("the links that lack the new key: %v", got)
 		}
 		p.bob.join(404, linkID(1), keyID)
-		p.ada.makeLink(linkID(1), "write", nil, uses(1))
-		p.bob.join(409, linkID(1), keyID)
+		p.ada.makeLink(linkID(3), "write", nil, uses(1))
+		p.bob.join(409, linkID(3), keyID)
 		if got := *p.ada.links()[0].UsesLeft; got != 1 || p.bob.roleIn(space) != "" {
 			t.Fatalf("a refused join: %d uses left, role %q", got, p.bob.roleIn(space))
 		}
 		// storing a key again changes nothing for the links
 		p.ada.expect(204, "PUT", "/docs/"+space+"/keys/"+newKeyID, ownKey("ada"))
-		p.bob.join(200, linkID(1), keyID, newKeyID)
+		p.bob.join(200, linkID(3), keyID, newKeyID)
 
 		// a writer's own key is not the document's newest
 		time.Sleep(2 * time.Millisecond)
@@ -747,16 +747,17 @@ func TestASharedSpaceOutsideTheSyncAPI(t *testing.T) {
 			t.Fatal("removing on the account page left the member or the links")
 		}
 
-		// it can be handed over, with its links, and goes with its owner's account
+		// it can be handed over, without its links, and goes with its owner's account
 		p.ada.makeLink(linkID(2), "write", nil, nil)
 		p.bob.join(200, linkID(2), keyID)
 		p.ada.expect(202, "POST", "/docs/"+space+"/owner", []byte(`{"name":"bob"}`))
 		p.bob.expect(204, "POST", "/invitations/ada/"+space+"/accept", nil)
 		p.ada.expect(403, "GET", "/docs/"+space+"/links", nil)
-		if got := p.bob.links(); len(got) != 1 {
+		if got := p.bob.links(); len(got) != 0 {
 			t.Fatalf("the new owner's links: %v", got)
 		}
-		p.carol.join(200, linkID(2), keyID)
+		p.bob.makeLink(linkID(3), "write", nil, nil)
+		p.carol.join(200, linkID(3), keyID)
 		bob, _ := p.f.store.UserByName(context.Background(), "bob")
 		if _, err := DeleteAccount(context.Background(), p.f.store, p.f.cfg.DataDir, bob.ID); err != nil {
 			t.Fatal(err)
@@ -764,7 +765,7 @@ func TestASharedSpaceOutsideTheSyncAPI(t *testing.T) {
 		if p.carol.roleIn(space) != "" {
 			t.Fatal("the space outlives its owner's account")
 		}
-		p.dave.join(404, linkID(2), keyID)
+		p.dave.join(404, linkID(3), keyID)
 		if left, _ := filepath.Glob(filepath.Join(p.f.cfg.DataDir, "media", "*", "*")); len(left) != 0 {
 			t.Fatalf("files left: %v", left)
 		}
@@ -794,4 +795,33 @@ func postDecksForm(t *testing.T, f *fixture, window *http.Client, action, name s
 		t.Fatalf("%s: %d %s", action, res.StatusCode, page)
 	}
 	return string(page)
+}
+
+func TestTheIDOfALinkIsNeverUsedAgain(t *testing.T) {
+	eachDatabase(t, func(t *testing.T, database string) {
+		p := spaceOwners(t, database, nil)
+		p.bob.expect(200, "POST", "/docs/"+space+"/updates", []byte("of bob"))
+		p.bob.expect(204, "PUT", "/docs/"+space+"/keys/"+keyID, ownKey("bob"))
+		again := func(s *session, n int) {
+			t.Helper()
+			s.expect(409, "PUT", "/docs/"+space+"/links/"+linkID(n), linkBody("write", goodProof, nil, nil))
+			p.carol.join(404, linkID(n), keyID)
+		}
+		p.ada.makeLink(linkID(1), "write", nil, nil)
+		p.ada.expect(204, "DELETE", "/docs/"+space+"/links/"+linkID(1), nil)
+		again(p.bob, 1)
+		again(p.ada, 1)
+
+		p.ada.makeLink(linkID(2), "write", nil, nil)
+		p.dave.join(200, linkID(2), keyID)
+		p.ada.expect(204, "DELETE", "/docs/"+space+"/members/dave", nil)
+		again(p.bob, 2)
+
+		p.ada.makeLink(linkID(3), "write", nil, nil)
+		p.ada.expect(204, "DELETE", "/docs/"+space, nil)
+		again(p.bob, 3)
+		if got := p.bob.links(); len(got) != 0 {
+			t.Fatalf("a refused link is listed: %v", got)
+		}
+	})
 }

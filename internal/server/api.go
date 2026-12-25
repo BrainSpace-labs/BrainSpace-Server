@@ -127,20 +127,25 @@ func noSuchUser(w http.ResponseWriter) {
 }
 
 // lookUp finds the user named in the path, nil when there is none. Naming another user counts against the
-// account's lookup limit, since the answers tell whether a name has an account.
+// account's lookup limit, since the answers tell whether a name has an account; not for someone they share a document
+// with, whom the app asks about one by one when a space gets a new key.
 func (s *Server) lookUp(w http.ResponseWriter, r *http.Request, user *store.User) (*store.User, bool) {
 	if store.CleanName(r.PathValue("name")) == user.Name {
 		return user, true
 	}
-	if !s.allowLookup(w, user) {
+	other, err := s.store.UserByName(r.Context(), r.PathValue("name"))
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		s.failStore(w, err)
 		return nil, false
 	}
-	other, err := s.store.UserByName(r.Context(), r.PathValue("name"))
-	if errors.Is(err, store.ErrNotFound) {
-		return nil, true
+	known := false
+	if other != nil {
+		if known, err = s.store.Shares(r.Context(), user.ID, other.ID); err != nil {
+			s.failStore(w, err)
+			return nil, false
+		}
 	}
-	if err != nil {
-		s.failStore(w, err)
+	if !known && !s.allowLookup(w, user) {
 		return nil, false
 	}
 	return other, true
@@ -599,7 +604,7 @@ func (s *Server) putMedia(w http.ResponseWriter, r *http.Request, user *store.Us
 		return
 	}
 	// under another name first, so a reader never finds half an image
-	temporary, size, ok := s.receive(w, r, path)
+	temporary, size, ok := s.receive(w, r, doc, path)
 	if !ok {
 		return
 	}
@@ -632,13 +637,21 @@ func (s *Server) place(ctx context.Context, doc *store.Doc, id, temporary string
 		return false, err
 	}
 	if err := os.Rename(temporary, path); err != nil {
-		return false, err
+		return false, s.orGone(ctx, doc, err)
 	}
 	added, err := s.store.AddMedia(ctx, doc, id, size, s.cfg.QuotaBytes)
 	if err != nil {
 		s.dropUnlisted(ctx, doc, path)
 	}
 	return added, err
+}
+
+// orGone is the error of writing an image file, or ErrNotFound when the document was deleted meanwhile, with its folder.
+func (s *Server) orGone(ctx context.Context, doc *store.Doc, err error) error {
+	if _, gone := s.store.Doc(ctx, doc.OwnerID, doc.ID); errors.Is(gone, store.ErrNotFound) {
+		return gone
+	}
+	return err
 }
 
 func (s *Server) hasMedia(ctx context.Context, doc *store.Doc, id string) (bool, error) {
@@ -670,10 +683,10 @@ func (s *Server) dropUnlisted(ctx context.Context, doc *store.Doc, path string) 
 
 // receive writes the request's body, of at most MaxUploadBytes, to a new file next to path; it answers itself when
 // that fails.
-func (s *Server) receive(w http.ResponseWriter, r *http.Request, path string) (string, int64, bool) {
+func (s *Server) receive(w http.ResponseWriter, r *http.Request, doc *store.Doc, path string) (string, int64, bool) {
 	file, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*")
 	if err != nil {
-		s.failStore(w, err)
+		s.failStore(w, s.orGone(r.Context(), doc, err))
 		return "", 0, false
 	}
 	size, err := io.Copy(file, http.MaxBytesReader(w, r.Body, s.cfg.MaxUploadBytes))
