@@ -444,9 +444,11 @@ because of its permissions) does not stop the deletion: it is noted in the table
 tries and the last error, logged as an error, and the server tries again when it starts and every hour, until the
 folder is gone. `SELECT * FROM media_cleanup` shows what is left; the folders are `media/<doc_pk>`.
 
-Every hour, too, the server removes from the folders of existing decks the image files the database does not list,
-such as one whose deletion went through while the file could not be removed, and the temporary files of uploads that
-are more than a day old. A file it cannot remove is logged as an error and tried again an hour later.
+Every hour, too, the server looks in the folders of existing decks for image files the database does not list, such as
+one whose deletion went through while the file could not be removed. It removes a file it has found unlisted for a day
+since it started, and the temporary files of uploads nothing was written to for more than a day. A file it cannot
+remove is logged as an error and tried again an hour later. So do not leave the server running with an older database
+than its `media/` belongs to: when you restore a [backup](#backup), restore both before you start it.
 
 The account page at `/account` (sign in on the server's sign-in page) deletes the account too, at `/account/delete`
 after the account's password, and downloads everything the server holds for it at `/account/export`. An app gets

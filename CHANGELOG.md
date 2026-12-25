@@ -2,9 +2,9 @@
 
 ## Unreleased
 
-- Every hour, and when it starts, the server removes the image files that no existing deck lists in the database,
-  such as one whose deletion went through while the file could not be removed, and the temporary files of uploads
-  that are more than a day old. No API or feature changes.
+- Every hour the server removes the image files that no existing deck has listed in the database for a day, such as
+  one whose deletion went through while the file could not be removed, and the temporary files of uploads that are
+  more than a day old. No API or feature changes.
 
 ## 0.3.0 (2026-12-02)
 
