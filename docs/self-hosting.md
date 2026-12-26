@@ -287,7 +287,8 @@ Everyone can manage their own account at `<PUBLIC_URL>/account` in a browser, si
 as the apps: change the user name, the email address (with the current password, confirmed by a link to the new
 address, with a notice to the old one) and the password (which signs out the other devices and cancels links sent
 by mail), and sign out, at the provider too where it supports that. The page keeps its own session in a cookie for 12 hours and checks a CSRF token on every form. To sign out at a
-provider, register `<PUBLIC_URL>/account/signed-out` there as a redirect address after sign-out.
+provider, register `<PUBLIC_URL>/account/signed-out` there as a redirect address after sign-out; it leads
+back to the sign-in page.
 
 Under it, the same pages show more of the account, with the same functions as the API: `/account/devices` lists the
 sign-ins (each app sign-in with its device name, when it began and was last used) and signs one of them out, as
@@ -296,7 +297,7 @@ or a linked provider proves the window), and sets a first password for an accoun
 shows what the account's own decks hold, deck by deck, against the quota (also as JSON at
 `/api/v1/account/storage`); `/account/decks` lists the decks the account owns and the ones shared with it, with
 their members, and leaves a deck or ends sharing with a member, as
-`DELETE /api/v1/docs/{doc}/members/{name}` does. No JavaScript is needed anywhere.
+`DELETE /api/v1/docs/{doc}/members/{name}` does. No JavaScript is needed anywhere on these pages.
 
 For administrators, on the command line:
 
@@ -323,19 +324,24 @@ An administrator signs in at `<PUBLIC_URL>/account` as usual and opens `<PUBLIC_
 there). A window without a session is sent to sign in first, and an account that is not an administrator gets 403.
 The pages need no JavaScript; every form carries a CSRF token of the browser session.
 
-The user list shows each account's name (and display name), email address, role, quota, storage used, how it signs
-in (a password, the providers of its linked identities) and when it last signed in, whether it is blocked or waits
-to be deleted, and can:
+At the top, the page shows the storage all accounts use together and how many accounts, administrators, blocked and
+waiting accounts there are. The list shows each account's name (and display name), email address, role, how it signs
+in (a password, the providers of its linked identities) and when it last signed in, whether it is blocked, waits to
+be deleted or is full, and a bar of the storage used against its quota (only the amount when it has no limit). The
+largest accounts come first; links above the list sort it by name or by the last sign-in. The menu at the end of a row
+can:
 
 - block or unblock an account, like `user disable` and `user enable`: blocking signs the account out on every device
   at once;
 - set its quota in megabytes (`0` for no limit, `default` for the server's `QUOTA_MB`), like `user quota`;
 - mail the account a link to set a new password, the same link "Forgot your password?" sends, only to an address the
   account has confirmed, so the link cannot go to someone else;
-- send a test mail through the configured mailer, to the address in the form or the administrator's own.
 - delete an account at once, like `user delete`: the page names the decks it deletes for others too and asks for the
   administrator's own password, counted like a wrong sign-in password (an administrator without a password uses the
   command line). The administrator's own account is deleted on the account page.
+
+"Test mail" under "Settings" sends one through the configured mailer, to the address in the form or the
+administrator's own.
 
 Under the list, "Add an account" adds one like `user add`: a user name, an optional address, which counts as
 confirmed, a password of at least 10 characters and whether it is an administrator. With mail and an address, the
@@ -466,6 +472,9 @@ how to get an account here.
 - A link is `<PUBLIC_URL>/join/<id>#<secret>`. Browsers and the app never send the part after `#`: the server gets a
   proof derived from it and keeps only the proof's hash, and the space's keys only sealed. So you cannot open a space or
   recover a link; the owner makes a new one. Your proxy's log shows `/join/<id>` without the secret.
+- The page a link opens in a browser has a small script, `/assets/join.js`, that reads the part after `#` to open the app
+  or copy the link. It sends the secret nowhere, and the page's policy blocks connections. Whoever controls the server could serve another script, so
+  someone who does not trust the server pastes the link into the app instead of opening it.
 - Whoever has the whole link and an account can join, for reading or for editing as the link says. The owner can give a
   link an end and a number of uses, and revoke it. Who joined stays a member until the owner removes them.
 - When the owner removes a member, all links of that space stop working, because the removed person knows them; when a
@@ -586,5 +595,5 @@ An update keeps working with the apps you have: see [compatibility](../README.md
 
 [`openapi.yaml`](../openapi.yaml) describes its API, and the app's
 [sync format](https://github.com/BrainSpace-app/BrainSpace/blob/main/docs/sync-format.md) what the apps store through
-it. It is AGPL-3.0-or-later like BrainSpace; the licenses of the libraries it is built from are in the image under
-`/licenses`.
+it. It is AGPL-3.0-or-later like BrainSpace; the licenses of the libraries it is built from, and of
+the [lucide](https://lucide.dev) icons on its pages (ISC, some MIT), are in the image under `/licenses`.

@@ -133,29 +133,31 @@ var pages = template.Must(template.New("pages").Funcs(componentFuncs).Parse(`
 <link rel="stylesheet" href="/assets/theme.css?v={{.Look}}">
 <link rel="stylesheet" href="/assets/components.css?v={{.Look}}">
 <link rel="stylesheet" href="/assets/pages.css?v={{.Look}}">
-</head><body>
-{{if .Nav}}<main class="account">
+</head><body{{if not .Nav}} class="single"{{end}}>
+{{if .Nav}}<header class="topbar">
 <div class="brand"><img src="/assets/icon.svg?v={{.Look}}" alt=""><span>BrainSpace</span></div>
-<header class="pagehead"><h1>{{.Title}}</h1><p class="muted small">{{.Name}} on {{.Host}}</p></header>
-<div class="settings">
+<div class="who"><div><p class="name">{{.Name}}</p><p class="muted small">{{.Host}}</p></div><span class="avatar tint{{.Avatar.Tint}}" aria-hidden="true">{{.Avatar.Initials}}</span>
+<form method="post" action="/account/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button {{button "outline" "default"}}>{{icon "log-out"}}<span>Sign out</span></button></form></div>
+</header>
+<main class="account">
 {{template "accountNav" .}}
 <div class="settingsBody">
-{{else}}<main{{if .Wide}} class="wide{{if .Admin}} admin{{end}}"{{end}}>
+<div class="pagehead"><h1>{{.Title}}</h1>{{if .Lead}}<p class="muted">{{.Lead}}</p>{{end}}</div>
+{{else}}<main>
 <div class="brand"><img src="/assets/icon.svg?v={{.Look}}" alt=""><span>BrainSpace</span></div>
 <div {{card "" "page"}}>{{end}}{{end}}
 
-{{define "foot"}}{{if .Nav}}</div>
+{{define "foot"}}{{if not .Nav}}</div>
 </div>
-{{else}}</div>
-</div>{{end}}
-<p class="muted small foot">Your decks are encrypted on your device. This server cannot read them.</p>
-</main></body></html>{{end}}
+{{end}}<p class="muted small foot">Your decks are encrypted on your device. This server cannot read them.</p>
+{{if .Nav}}</div>
+{{end}}</main></body></html>{{end}}
 
-{{define "error"}}{{if .}}<div {{alert "destructive"}}><div {{alertDescription}}>{{.}}</div></div>{{end}}{{end}}
-{{define "info"}}{{if .}}<div {{alert "default"}}><div {{alertDescription}}>{{.}}</div></div>{{end}}{{end}}
+{{define "error"}}{{if .}}<div {{alert "destructive"}}>{{icon "circle-alert"}}<div {{alertDescription}}>{{.}}</div></div>{{end}}{{end}}
+{{define "info"}}{{if .}}<div {{alert "default"}}>{{icon "info"}}<div {{alertDescription}}>{{.}}</div></div>{{end}}{{end}}
 
 {{define "login"}}{{template "head" .}}
-<div {{card "header"}}><h1 {{card "title"}}>Sign in</h1><p {{card "description" "host"}}>to sync with {{.Host}}</p></div>
+<div {{card "header" "head"}}><span class="mark">{{icon "log-in"}}</span><h1 {{card "title"}}>Sign in</h1><p {{card "description" "host"}}>to sync with {{.Host}}</p></div>
 <div {{card "content" "body"}}>
 {{template "error" .Error}}
 {{template "info" .Info}}
@@ -186,7 +188,7 @@ var pages = template.Must(template.New("pages").Funcs(componentFuncs).Parse(`
 {{template "foot" .}}{{end}}
 
 {{define "register"}}{{template "head" .}}
-<div {{card "header"}}><h1 {{card "title"}}>Create an account</h1><p {{card "description" "host"}}>on {{.Host}}</p></div>
+<div {{card "header" "head"}}><span class="mark">{{icon "user-plus"}}</span><h1 {{card "title"}}>Create an account</h1><p {{card "description" "host"}}>on {{.Host}}</p></div>
 <div {{card "content" "body"}}>
 {{template "error" .Error}}
 <form method="post" action="/register" class="form-grid">
@@ -197,22 +199,22 @@ var pages = template.Must(template.New("pages").Funcs(componentFuncs).Parse(`
   <label>Repeat the password<input {{input}} name="repeat" type="password" autocomplete="new-password" required minlength="10"></label>
   <button {{button "default" "default"}}>Create account</button>
 </form>
-<p class="small"><a href="/login">Back to signing in</a></p>
+<p class="small"><a class="go" href="/login">{{icon "arrow-left"}}Back to signing in</a></p>
 {{template "foot" .}}{{end}}
 
 {{define "forgot"}}{{template "head" .}}
-<div {{card "header"}}><h1 {{card "title"}}>Forgot your password?</h1><p {{card "description" "host"}}>Enter the email address of your account on {{.Host}}. We send you a link to set a new password.</p></div>
+<div {{card "header" "head"}}><span class="mark">{{icon "mail"}}</span><h1 {{card "title"}}>Forgot your password?</h1><p {{card "description" "host"}}>Enter the email address of your account on {{.Host}}. We send you a link to set a new password.</p></div>
 <div {{card "content" "body"}}>
 {{template "error" .Error}}
 <form method="post" action="/forgot" class="form-grid">
   <label>Email<input {{input}} name="email" type="email" autocomplete="email" required autofocus value="{{.Email}}"></label>
   <button {{button "default" "default"}}>Send the link</button>
 </form>
-<p class="small"><a href="/login">Back to signing in</a></p>
+<p class="small"><a class="go" href="/login">{{icon "arrow-left"}}Back to signing in</a></p>
 {{template "foot" .}}{{end}}
 
 {{define "reset"}}{{template "head" .}}
-<div {{card "header"}}><h1 {{card "title"}}>Set a new password</h1><p {{card "description" "host"}}>for {{.Name}} on {{.Host}}</p></div>
+<div {{card "header" "head"}}><span class="mark">{{icon "key-round"}}</span><h1 {{card "title"}}>Set a new password</h1><p {{card "description" "host"}}>for {{.Name}} on {{.Host}}</p></div>
 <div {{card "content" "body"}}>
 {{template "error" .Error}}
 <form method="post" action="/reset" class="form-grid">
@@ -225,7 +227,7 @@ var pages = template.Must(template.New("pages").Funcs(componentFuncs).Parse(`
 {{template "foot" .}}{{end}}
 
 {{define "linkProve"}}{{template "head" .}}
-<div {{card "header"}}><h1 {{card "title"}}>Confirm it is you</h1><p {{card "description" "host"}}>{{.Message}}</p></div>
+<div {{card "header" "head"}}><span class="mark">{{icon "shield"}}</span><h1 {{card "title"}}>Confirm it is you</h1><p {{card "description" "host"}}>{{.Message}}</p></div>
 <div {{card "content" "body"}}>
 {{template "error" .Error}}
 {{if .PasswordProof}}
@@ -243,13 +245,13 @@ var pages = template.Must(template.New("pages").Funcs(componentFuncs).Parse(`
 {{template "foot" .}}{{end}}
 
 {{define "linkContinue"}}{{template "head" .}}
-<div {{card "header"}}><h1 {{card "title"}}>Link {{.Name}}</h1><p {{card "description" "host"}}>It is you. Now sign in to the {{.Name}} account to link.</p></div>
+<div {{card "header" "head"}}><span class="mark">{{icon "link"}}</span><h1 {{card "title"}}>Link {{.Name}}</h1><p {{card "description" "host"}}>It is you. Now sign in to the {{.Name}} account to link.</p></div>
 <div {{card "content" "body"}}>
 <div class="providers"><a {{button "default" "default"}} href="{{.Continue}}">Continue with {{.Name}}</a></div>
 {{template "foot" .}}{{end}}
 
 {{define "linkPassword"}}{{template "head" .}}
-<div {{card "header"}}><h1 {{card "title"}}>Set a password</h1><p {{card "description" "host"}}>for {{.Name}} on {{.Host}}</p></div>
+<div {{card "header" "head"}}><span class="mark">{{icon "key-round"}}</span><h1 {{card "title"}}>Set a password</h1><p {{card "description" "host"}}>for {{.Name}} on {{.Host}}</p></div>
 <div {{card "content" "body"}}>
 {{template "error" .Error}}
 <form method="post" action="/link/password" class="form-grid">
@@ -262,23 +264,23 @@ var pages = template.Must(template.New("pages").Funcs(componentFuncs).Parse(`
 {{template "foot" .}}{{end}}
 
 {{define "message"}}{{template "head" .}}
-<div {{card "header"}}><h1 {{card "title"}}>{{.Title}}</h1></div>
+<div {{card "header" "head"}}><span class="mark">{{icon "info"}}</span><h1 {{card "title"}}>{{.Title}}</h1></div>
 <div {{card "content" "body"}}>
 <p>{{.Message}}</p>
-{{if .Back}}<p class="small"><a href="/login">Back to signing in</a></p>{{end}}
-{{if .Account}}<p class="small"><a href="/account">Back to your account</a></p>{{end}}
+{{if .Back}}<p class="small"><a class="go" href="/login">{{icon "arrow-left"}}Back to signing in</a></p>{{end}}
+{{if .Account}}<p class="small"><a class="go" href="/account">{{icon "arrow-left"}}Back to your account</a></p>{{end}}
 {{template "foot" .}}{{end}}
 `))
 
-//go:embed assets/icon.svg assets/theme.css assets/pages.css assets/*.module.css
+//go:embed assets/icon.svg assets/theme.css assets/pages.css assets/join.js assets/*.module.css assets/icons/*.svg
 var assetFiles embed.FS
 
-var assetTypes = map[string]string{".svg": "image/svg+xml", ".css": "text/css; charset=utf-8"}
+var assetTypes = map[string]string{".svg": "image/svg+xml", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8"}
 
 // look changes with the assets, so a browser never shows a page with the styles of an older server.
 var look = func() string {
 	sum := sha256.New()
-	for _, name := range []string{"icon.svg", "theme.css", "pages.css"} {
+	for _, name := range []string{"icon.svg", "theme.css", "pages.css", "join.js"} {
 		data, err := assetFiles.ReadFile("assets/" + name)
 		if err != nil {
 			panic(err)
@@ -310,7 +312,9 @@ func (s *Server) asset(w http.ResponseWriter, r *http.Request) {
 type pageData struct {
 	// NoForms closes a page without forms to them; Address and NewAccount are for the page of a share link: the
 	// server's address and how one gets an account here
-	NoForms      bool
+	NoForms bool
+	// Script lets the page run the server's own script files
+	Script       bool
 	Address      string
 	NewAccount   []string
 	Title        string
@@ -349,19 +353,20 @@ type pageData struct {
 	ForAccount bool
 	// Next is where to send the window after signing in to the account page, a path on this server
 	Next string
-	// Wide makes the panel wider, for the administration page
-	Wide bool
 	// Nav names the section of the account site a page stands for, "" for the pages outside it; it lays the page
 	// out like the app's settings view, with the sidebar of the account site's sections
 	Nav string
+	// Lead is the line under the title of such a page, and Avatar the account's in its top bar
+	Lead   string
+	Avatar avatar
 	// the lists the account pages show: the account's sign-ins, its linked identities and the providers not linked
 	// yet, its own decks with their sizes, and its documents with their members
-	Sessions    []sessionRow
-	Identities  []identityRow
-	NotLinked   []config.OIDCProvider
-	Sizes       []sizeRow
-	Used, Quota string
-	Decks       []deckRow
+	Sessions   []sessionRow
+	Identities []identityRow
+	NotLinked  []config.OIDCProvider
+	Sizes      []sizeRow
+	Usage      usageBar
+	Decks      []deckRow
 	// Shared names the account's decks that its deletion deletes for others too
 	Shared []string
 	// DeletionWait is how long a deleted account waits before it is deleted for good, empty for not at all;
@@ -387,7 +392,11 @@ func (s *Server) page(w http.ResponseWriter, status int, name string, data pageD
 	if data.NoForms {
 		formTargets = "'none'"
 	}
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; img-src 'self'; form-action "+formTargets+"; base-uri 'none'")
+	scripts := ""
+	if data.Script {
+		scripts = "script-src 'self'; "
+	}
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; "+scripts+"style-src 'self'; img-src 'self'; form-action "+formTargets+"; base-uri 'none'")
 	w.WriteHeader(status)
 	if err := pages.ExecuteTemplate(w, name, data); err != nil {
 		s.log.Error("page", "error", err)

@@ -246,20 +246,15 @@ func TestTheUserListShowsHowAccountsSignIn(t *testing.T) {
 	_, page := get(t, window, f.server.URL+"/admin")
 	row := func(name string) string {
 		t.Helper()
-		start := strings.Index(page, "<tr>\n<td>"+name)
-		if start < 0 {
-			t.Fatalf("no row for %s:\n%s", name, page)
-		}
-		end := strings.Index(page[start:], "</tr>")
-		return page[start : start+end]
+		return accountRow(t, page, name)
 	}
-	if bob := row("bob"); !strings.Contains(bob, "Bob Builder") || !strings.Contains(bob, "<td>password\n") || !strings.Contains(bob, "last "+time.Now().Format("2 Jan 2006")) {
+	if bob := row("bob"); !strings.Contains(bob, "Bob Builder") || !strings.Contains(bob, "</svg>password</p>") || !strings.Contains(bob, "last "+time.Now().Format("2 Jan 2006")) {
 		t.Errorf("bob's row:\n%s", bob)
 	}
-	if olga := row(oidc.Name); !strings.Contains(olga, "<td>idp.example.org\n") || !strings.Contains(olga, "not signed in yet") {
+	if olga := row(oidc.Name); !strings.Contains(olga, "</svg>idp.example.org</p>") || !strings.Contains(olga, "not signed in yet") {
 		t.Errorf("olga's row:\n%s", olga)
 	}
-	if carol := row("carol"); !strings.Contains(carol, "to be deleted</span><br><span class=\"muted small\">on 2 Jan 2030 03:04") {
+	if carol := row("carol"); !strings.Contains(carol, "to be deleted</span><span class=\"muted small\">on 2 Jan 2030</span>") {
 		t.Errorf("carol's row:\n%s", carol)
 	}
 }

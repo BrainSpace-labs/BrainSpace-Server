@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- The administration page at `/admin` has the look of the app's settings, with icons and the sidebar of the account
+  site: the storage used, accounts, administrators and blocked or waiting accounts at the top; a list of the accounts
+  with a bar of the storage used against the quota, largest first (`?sort=name` and `?sort=sign-in` change the order, which stays after an action);
+  the actions of an account in a menu; and a card each for invite links, adding an account, settings and the audit
+  log. Without JavaScript, as before.
+- The account and administration pages use the full width of the window, with the account and a sign-out button in a
+  bar on top.
+- Signing out of the account page leads straight to the sign-in page instead of a "Signed out" page, also after
+  signing out at a provider. Deleting an account at once ends at a page that says so.
+- The sign-in, account and invite pages take over the app's current colors and type and have icons too; the storage
+  page shows a bar. The icons are lucide's, with their license in `/licenses/third-party/lucide` of the image.
+- The page of a share link (`/join/{id}`) is new: an animated scene, far less text, and a button that opens the app
+  with the link on a Mac, or copies the link elsewhere. It is the only page with a script, which sends the secret nowhere.
 - Shared spaces (feature `shared-spaces`): documents named `s-<uuid>` are accepted wherever `d-<uuid>` is.
 - Share links (feature `share-links`): the owner of a document makes links that let people with an account join it, with
   a role, an optional end and a number of uses (`/api/v1/docs/{doc}/links`, `/api/v1/links/{id}`), and `/join/{id}` tells

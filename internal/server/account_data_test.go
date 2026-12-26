@@ -270,7 +270,7 @@ func TestDeletingTheAccountOnItsPage(t *testing.T) {
 				t.Fatalf("the deletion page does not name the shared deck:\n%s", page)
 			}
 			events := eventsOf(t, f, bob.access)
-			if status, page, _ := post(t, window, f.server.URL+"/account/delete", form); status != 200 || !strings.Contains(page, "Signed out") {
+			if status, page, _ := post(t, window, f.server.URL+"/account/delete", form); status != 200 || !strings.Contains(page, "Account deleted") {
 				t.Fatalf("deleting the account: %d\n%s", status, page)
 			}
 			if got := events(); got != "event: doc\ndata: "+deck+"\n\n" {

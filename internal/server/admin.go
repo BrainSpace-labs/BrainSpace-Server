@@ -23,176 +23,186 @@ import (
 // page, it keeps its own browser session in a cookie, and every form carries the CSRF token of that session.
 
 var _ = must(pages.Parse(`
+{{define "keepSort"}}{{if .SortQuery ""}}<input type="hidden" name="sort" value="{{.Sort}}">{{end}}{{end}}
+
 {{define "admin"}}{{template "head" .}}
-<div {{card "header"}}><h1 {{card "title"}}>Administration</h1><p {{card "description" "host"}}>{{.Host}}</p></div>
-<div {{card "content" "body"}}>
 {{template "error" .Error}}
 {{template "info" .Info}}
+{{if .Admin.NewLink}}<section {{card "" "section"}}>
+<div {{card "header" "sectionHeader"}}>{{icon "link"}}<h2 {{card "title" "sectionTitle"}}>The new invite link</h2></div>
+<div {{card "content" "sectionContent"}}>
+<div class="panelBody"><input {{input}} readonly value="{{.Admin.NewLink}}" aria-label="The new invite link">
+<p class="muted small">Shown only now: copy it and send it to the person it is for.</p></div>
+</div>
+</section>{{end}}
 
-<h2>Users</h2>
-<table class="list users">
-<thead><tr><th>User</th><th>Email</th><th>Role</th><th>Quota</th><th>Used</th><th>Sign-in</th><th>State</th><th></th></tr></thead>
-<tbody>
-{{range .Admin.Users}}<tr>
-<td>{{.Name}}{{if .DisplayName}}<br><span class="muted small">{{.DisplayName}}</span>{{end}}</td>
-<td>{{if .Email}}{{.Email}}{{else}}<span class="muted">—</span>{{end}}</td>
-<td>{{if eq .Role "admin"}}<span {{badge "default"}}>admin</span>{{else}}{{.Role}}{{end}}</td>
-<td>{{.Quota}}</td>
-<td>{{.Used}}</td>
-<td>{{if .Methods}}{{range $i, $m := .Methods}}{{if $i}}, {{end}}{{$m}}{{end}}{{else}}<span class="muted">no way</span>{{end}}
-  <br><span class="muted small">{{if .LastSignIn}}last {{.LastSignIn}}{{else}}not signed in yet{{end}}</span></td>
-<td>{{if .DeleteAt}}<span {{badge "destructive"}}>to be deleted</span><br><span class="muted small">on {{.DeleteAt}}</span>{{else if .Disabled}}<span {{badge "destructive"}}>blocked</span>{{else}}<span class="muted">—</span>{{end}}</td>
-<td class="actions">
-  {{if eq .ID $.Admin.Self}}<span {{badge "secondary"}}>you</span>
-  {{else}}<form method="post" action="/admin/{{if .Disabled}}enable{{else}}disable{{end}}">
-    <input type="hidden" name="csrf" value="{{$.Admin.CSRF}}"><input type="hidden" name="user" value="{{.ID}}">
-    <button {{button "outline" "sm"}}>{{if .Disabled}}Enable{{else}}Disable{{end}}</button>
-  </form>{{end}}
-  <form method="post" action="/admin/quota">
-    <input type="hidden" name="csrf" value="{{$.Admin.CSRF}}"><input type="hidden" name="user" value="{{.ID}}">
-    <input {{input}} name="quota" value="{{.QuotaValue}}" placeholder="MB or default" autocapitalize="none" spellcheck="false">
-    <button {{button "outline" "sm"}}>Set quota</button>
-  </form>
-  <form method="post" action="/admin/password">
-    <input type="hidden" name="csrf" value="{{$.Admin.CSRF}}"><input type="hidden" name="user" value="{{.ID}}">
-    <button {{button "outline" "sm"}}>Mail a reset link</button>
-  </form>
-  {{if ne .ID $.Admin.Self}}<form method="get" action="/admin/delete">
-    <input type="hidden" name="user" value="{{.ID}}">
-    <button {{button "destructive" "default"}}>Delete…</button>
-  </form>{{end}}
-</td>
-</tr>{{end}}
-</tbody>
-</table>
+{{with .Admin.Overview}}<dl class="tiles">
+<div class="tile"><dt>{{icon "hard-drive"}}Storage used</dt><dd>{{.Used}}</dd></div>
+<div class="tile"><dt>{{icon "users"}}Accounts</dt><dd>{{.Accounts}}</dd></div>
+<div class="tile"><dt>{{icon "shield"}}Administrators</dt><dd>{{.Admins}}</dd></div>
+<div class="tile"><dt>{{icon "ban"}}Blocked · waiting</dt><dd>{{.Blocked}} · {{.Waiting}}</dd></div>
+</dl>{{end}}
 
-<h2>Add an account</h2>
-<form method="post" action="/admin/users" class="form-grid">
-  <input type="hidden" name="csrf" value="{{.Admin.CSRF}}">
-  <label><span>User name <span class="hint">· 2 to 63 letters, digits, dots, dashes or underscores</span></span><input {{input}} name="username" autocapitalize="none" spellcheck="false" autocomplete="off" required value="{{.Admin.NewName}}"></label>
-  <label><span>Email <span class="hint">· optional, counts as confirmed</span></span><input {{input}} name="email" type="email" autocomplete="off" value="{{.Admin.NewEmail}}"></label>
-  <label><span>Password <span class="hint">· at least 10 characters{{if .Admin.Mail}}; empty to mail a link to set one{{end}}</span></span><input {{input}} name="password" type="password" autocomplete="new-password" minlength="10"{{if not .Admin.Mail}} required{{end}}></label>
-  <label class="check"><input type="checkbox" name="admin" value="1"{{if .Admin.NewAdmin}} checked{{end}}> An administrator</label>
-  <button {{button "outline" "default"}}>Add the account</button>
-</form>
-
-{{if .Admin.Pending}}<h2>Waiting for approval</h2>
-<table class="users">
-<thead><tr><th>User</th><th>Email</th><th>Registered</th><th></th></tr></thead>
-<tbody>
-{{range .Admin.Pending}}<tr>
-<td>{{.Name}}</td>
-<td>{{.Email}}{{if not .Confirmed}} <span {{badge "outline"}}>not confirmed</span>{{end}}</td>
-<td>{{.Registered}}</td>
-<td class="actions">
+{{if .Admin.Pending}}<section {{card "" "section"}}>
+<div {{card "header" "sectionHeader"}}>{{icon "hourglass"}}<h2 {{card "title" "sectionTitle"}}>Waiting for approval</h2></div>
+<ul {{card "content" "sectionContent" "people"}}>
+{{range .Admin.Pending}}<li class="person waiting">
+<div class="who"><span class="avatar tint{{.Avatar.Tint}}" aria-hidden="true">{{.Avatar.Initials}}</span>
+  <div><p class="name">{{.Name}}</p><p class="muted small">{{.Email}}</p></div></div>
+<p class="muted small">since {{.Registered}}{{if not .Confirmed}} <span {{badge "outline"}}>not confirmed</span>{{end}}</p>
+<div class="controls">
   <form method="post" action="/admin/approve">
-    <input type="hidden" name="csrf" value="{{$.Admin.CSRF}}"><input type="hidden" name="user" value="{{.ID}}">
-    <button {{button "default" "sm"}}>Approve</button>
+    <input type="hidden" name="csrf" value="{{$.Admin.CSRF}}">{{template "keepSort" $.Admin}}<input type="hidden" name="user" value="{{.ID}}">
+    <button {{button "default" "sm"}} aria-label="Approve {{.Name}}">{{icon "check"}}Approve</button>
   </form>
   <form method="post" action="/admin/reject">
-    <input type="hidden" name="csrf" value="{{$.Admin.CSRF}}"><input type="hidden" name="user" value="{{.ID}}">
-    <button {{button "outline" "sm"}}>Reject and delete</button>
+    <input type="hidden" name="csrf" value="{{$.Admin.CSRF}}">{{template "keepSort" $.Admin}}<input type="hidden" name="user" value="{{.ID}}">
+    <button {{button "outline" "sm"}} aria-label="Reject and delete {{.Name}}">{{icon "x"}}Reject and delete</button>
   </form>
-</td>
-</tr>{{end}}
-</tbody>
-</table>
-{{end}}
+</div>
+</li>{{end}}
+</ul>
+</section>{{end}}
 
-<h2>Invite links</h2>
-{{if .Admin.InviteLinks}}
-{{if .Admin.NewLink}}{{template "info" "The new invite link. It is shown only now: copy it and send it to the person it is for."}}
-<p><input {{input}} readonly value="{{.Admin.NewLink}}" aria-label="The new invite link"></p>{{end}}
-<p class="muted small">An invite link creates one account, without approval, and gives it the quota set here.</p>
-<form method="post" action="/admin/invite" class="form-grid">
-  <input type="hidden" name="csrf" value="{{.Admin.CSRF}}">
-  <label><span>For <span class="hint">· a note for you, optional</span></span><input {{input}} name="note" maxlength="100" value="{{.Admin.InviteNote}}"></label>
-  <label><span>Works for <span class="hint">· days, 1 to 90</span></span><input {{input}} name="days" inputmode="numeric" value="{{.Admin.InviteDays}}"></label>
-  <label><span>Quota <span class="hint">· MB, 0 for no limit, or default</span></span><input {{input}} name="quota" value="{{.Admin.InviteQuota}}" autocapitalize="none" spellcheck="false"></label>
-  <button {{button "outline" "default"}}>Create an invite link</button>
+<section {{card "" "section" "open"}} id="accounts">
+<div {{card "header" "sectionHeader"}}>{{icon "users"}}<h2 {{card "title" "sectionTitle"}}>Accounts</h2>
+<nav class="sort" aria-label="Sort the accounts">{{range .Admin.Sorts}}<a href="{{.Href}}"{{if .On}} class="on" aria-current="true"{{end}}>{{.Label}}</a>{{end}}</nav></div>
+<ul {{card "content" "sectionContent" "people"}}>
+{{range .Admin.Users}}<li class="person">
+<div class="who"><span class="avatar tint{{.Avatar.Tint}}" aria-hidden="true">{{.Avatar.Initials}}</span>
+  <div><p class="name">{{.Name}}{{if .DisplayName}} <span class="muted">{{.DisplayName}}</span>{{end}}</p>
+  <p class="muted small">{{if .Email}}{{.Email}}{{else}}no email{{end}}</p></div></div>
+<div class="badges">{{if eq .Role "admin"}}<span {{badge "default"}}>{{icon "shield"}}admin</span>{{else}}<span {{badge "outline"}}>{{.Role}}</span>{{end}}
+  {{if eq .ID $.Admin.Self}}<span {{badge "secondary"}}>you</span>{{end}}
+  {{if .DeleteAt}}<span {{badge "destructive"}}>{{icon "trash-2"}}to be deleted</span><span class="muted small">on {{.DeleteAt}}</span>{{else if .Disabled}}<span {{badge "destructive"}}>{{icon "ban"}}blocked</span>{{end}}
+  {{if .Usage.Full}}<span {{badge "destructive"}}>{{icon "hard-drive"}}full</span>{{end}}</div>
+<div class="signin"><div>{{range .Methods}}<p class="method">{{if eq . "password"}}{{icon "key-round"}}{{else}}{{icon "globe"}}{{end}}{{.}}</p>{{else}}<p>no way to sign in</p>{{end}}</div>
+  <p class="muted small">{{if .LastSignIn}}last {{.LastSignIn}}{{else}}not signed in yet{{end}}</p></div>
+{{template "usage" .Usage}}
+<details class="menu" name="account">
+<summary {{button "ghost" "icon-sm"}} aria-label="Actions for {{.Name}}">{{icon "ellipsis"}}</summary>
+<div {{menu "content"}}>
+  <form method="post" action="/admin/quota" class="quota">
+    <input type="hidden" name="csrf" value="{{$.Admin.CSRF}}">{{template "keepSort" $.Admin}}<input type="hidden" name="user" value="{{.ID}}">
+    <label for="quota-{{.ID}}">Quota <span class="hint">· MB, 0 for no limit, or default</span></label>
+    <input id="quota-{{.ID}}" {{input}} name="quota" value="{{.QuotaValue}}" autocapitalize="none" autocomplete="off" spellcheck="false">
+    <button {{button "outline" "sm"}} aria-label="Set the quota of {{.Name}}">Set</button>
+  </form>
+  <div {{menu "separator"}}></div>
+  <form method="post" action="/admin/password">
+    <input type="hidden" name="csrf" value="{{$.Admin.CSRF}}">{{template "keepSort" $.Admin}}<input type="hidden" name="user" value="{{.ID}}">
+    <button {{menuItem "default"}}>{{icon "mail"}}Mail a reset link</button>
+  </form>
+  {{if ne .ID $.Admin.Self}}<div {{menu "separator"}}></div>
+  <form method="post" action="/admin/{{if .Disabled}}enable{{else}}disable{{end}}">
+    <input type="hidden" name="csrf" value="{{$.Admin.CSRF}}">{{template "keepSort" $.Admin}}<input type="hidden" name="user" value="{{.ID}}">
+    <button {{menuItem "default"}}>{{if .Disabled}}{{icon "circle-check"}}Unblock{{else}}{{icon "ban"}}Block{{end}}</button>
+  </form>
+  <form method="get" action="/admin/delete">
+    <input type="hidden" name="user" value="{{.ID}}">{{template "keepSort" $.Admin}}
+    <button {{menuItem "destructive"}}>{{icon "trash-2"}}Delete…</button>
+  </form>{{end}}
+</div>
+</details>
+</li>{{end}}
+</ul>
+</section>
+
+<section {{card "" "section"}}>
+<div {{card "header" "sectionHeader"}}>{{icon "user-plus"}}<h2 {{card "title" "sectionTitle"}}>Add an account</h2></div>
+<div {{card "content" "sectionContent"}}>
+<form method="post" action="/admin/users" class="form-grid columns">
+  <input type="hidden" name="csrf" value="{{.Admin.CSRF}}">{{template "keepSort" .Admin}}
+  <label>User name<input {{input}} name="username" autocapitalize="none" spellcheck="false" autocomplete="off" required value="{{.Admin.NewName}}"><span class="hint">2 to 63 letters, digits, . - _</span></label>
+  <label>Email<input {{input}} name="email" type="email" autocomplete="off" value="{{.Admin.NewEmail}}"><span class="hint">optional, counts as confirmed</span></label>
+  <label>Password<input {{input}} name="password" type="password" autocomplete="new-password" minlength="10"{{if not .Admin.Mail}} required{{end}}><span class="hint">at least 10 characters{{if .Admin.Mail}}; empty mails a link{{end}}</span></label>
+  <div class="submit"><label class="check"><input type="checkbox" name="admin" value="1"{{if .Admin.NewAdmin}} checked{{end}}> An administrator</label>
+  <button {{button "outline" "default"}}>{{icon "user-plus"}}Add</button></div>
 </form>
-{{if .Admin.Links}}<table class="users">
-<thead><tr><th>For</th><th>Made by</th><th>Works until</th><th>Quota</th><th></th></tr></thead>
-<tbody>
-{{range .Admin.Links}}<tr>
-<td>{{if .Note}}{{.Note}}{{else}}<span class="muted">—</span>{{end}}</td>
-<td>{{if .CreatedBy}}{{.CreatedBy}}{{else}}<span class="muted">—</span>{{end}}</td>
-<td>{{.Expires}}</td>
-<td>{{.Quota}}</td>
-<td class="actions">
-  <form method="post" action="/admin/invite/withdraw">
-    <input type="hidden" name="csrf" value="{{$.Admin.CSRF}}"><input type="hidden" name="link" value="{{.ID}}">
-    <button {{button "outline" "sm"}}>Withdraw</button>
-  </form>
-</td>
-</tr>{{end}}
-</tbody>
-</table>{{end}}
-{{else}}<p class="muted small">Invite links work once <code>auth.local.registration</code> in config.yaml is <code>invite</code>, <code>approval</code> or <code>true</code>.</p>
-{{end}}
+</div>
+</section>
 
-<h2>Settings</h2>
-<dl class="settings">
-<dt>Public URL</dt><dd>{{.Admin.PublicURL}}</dd>
-<dt>Password sign-in</dt><dd>{{if .Admin.Local}}on{{else}}off{{end}}</dd>
-<dt>Registration</dt><dd>{{.Admin.Registration}}</dd>
-<dt>Mail</dt><dd>{{if .Admin.Mail}}on ({{.Admin.MailHost}}){{else}}off{{end}}</dd>
-{{range .Admin.Providers}}<dt>Provider {{.Name}}</dt><dd>{{if .Available}}reachable{{else}}not reached{{end}}</dd>{{end}}
-<dt>Max upload</dt><dd>{{.Admin.MaxUpload}}</dd>
-<dt>Default quota</dt><dd>{{.Admin.DefaultQuota}}</dd>
-<dt>Sign-in rate limit</dt><dd>{{.Admin.RateLimit}}</dd>
-<dt>Session lifetime</dt><dd>{{.Admin.Session}}</dd>
-<dt>Member writes</dt><dd>{{.Admin.MemberWrites}}</dd>
-<dt>Member bytes a day</dt><dd>{{.Admin.MemberBytes}}</dd>
-<dt>Invitations</dt><dd>{{.Admin.Invitations}}</dd>
+<section {{card "" "section"}}>
+<div {{card "header" "sectionHeader"}}>{{icon "link"}}<h2 {{card "title" "sectionTitle"}}>Invite links</h2></div>
+<div {{card "content" "sectionContent"}}>
+{{if .Admin.InviteLinks}}<form method="post" action="/admin/invite" class="form-grid columns">
+  <input type="hidden" name="csrf" value="{{.Admin.CSRF}}">{{template "keepSort" .Admin}}
+  <label>For<input {{input}} name="note" maxlength="100" value="{{.Admin.InviteNote}}"><span class="hint">a note for you, optional</span></label>
+  <label>Works for<input {{input}} name="days" inputmode="numeric" value="{{.Admin.InviteDays}}"><span class="hint">days, 1 to 90</span></label>
+  <label>Quota<input {{input}} name="quota" value="{{.Admin.InviteQuota}}" autocapitalize="none" spellcheck="false"><span class="hint">MB, 0 for no limit, or default</span></label>
+  <div class="submit"><span class="muted small">One account per link, without approval.</span>
+  <button {{button "outline" "default"}}>{{icon "link"}}Create a link</button></div>
+</form>
+{{range .Admin.Links}}<div class="setting">
+  <div class="label"><p>{{if .Note}}{{.Note}}{{else}}Invite link{{end}}</p><p class="description">until {{.Expires}} · {{.Quota}}{{if .CreatedBy}} · by {{.CreatedBy}}{{end}}</p></div>
+  <form method="post" action="/admin/invite/withdraw" class="controls">
+    <input type="hidden" name="csrf" value="{{$.Admin.CSRF}}">{{template "keepSort" $.Admin}}<input type="hidden" name="link" value="{{.ID}}">
+    <button {{button "outline" "sm"}}>{{icon "x"}}Withdraw</button>
+  </form>
+</div>{{end}}
+{{else}}<p class="muted small note">Invite links work once <code>auth.local.registration</code> in config.yaml is <code>invite</code>, <code>approval</code> or <code>true</code>.</p>
+{{end}}</div>
+</section>
+
+<section {{card "" "section"}}>
+<div {{card "header" "sectionHeader"}}>{{icon "settings"}}<h2 {{card "title" "sectionTitle"}}>Settings</h2><span class="muted small end">from the server's configuration</span></div>
+<div {{card "content" "sectionContent"}}>
+<dl class="facts">
+<div><dt>Public URL</dt><dd>{{.Admin.PublicURL}}</dd></div>
+<div><dt>Registration</dt><dd>{{.Admin.Registration}}</dd></div>
+<div><dt>Password sign-in</dt><dd>{{if .Admin.Local}}on{{else}}off{{end}}</dd></div>
+<div><dt>Default quota</dt><dd>{{.Admin.DefaultQuota}}</dd></div>
+<div><dt>Max upload</dt><dd>{{.Admin.MaxUpload}}</dd></div>
+<div><dt>Session lifetime</dt><dd>{{.Admin.Session}}</dd></div>
+<div><dt>Sign-in rate limit</dt><dd>{{.Admin.RateLimit}}</dd></div>
+<div><dt>Member writes</dt><dd>{{.Admin.MemberWrites}}</dd></div>
+<div><dt>Member bytes</dt><dd>{{.Admin.MemberBytes}}</dd></div>
+<div><dt>Invitations</dt><dd>{{.Admin.Invitations}}</dd></div>
+<div><dt>Mail</dt><dd>{{if .Admin.Mail}}on ({{.Admin.MailHost}}){{else}}off{{end}}</dd></div>
+{{range .Admin.Providers}}<div><dt>Provider {{.Name}}</dt><dd>{{if .Available}}reachable{{else}}not reached{{end}}</dd></div>{{end}}
 </dl>
-<p class="muted small">These come from the server's configuration and cannot be changed on this page.</p>
-<form method="post" action="/admin/mail" class="form-grid">
-  <input type="hidden" name="csrf" value="{{.Admin.CSRF}}">
-  <label><span>Send a test mail to</span><input {{input}} name="email" type="email" autocomplete="email" value="{{.Admin.SelfEmail}}" placeholder="you@example.org"></label>
-  <button {{button "outline" "default"}}>Send a test mail</button>
+<form method="post" action="/admin/mail" class="setting">
+  <input type="hidden" name="csrf" value="{{.Admin.CSRF}}">{{template "keepSort" .Admin}}
+  <div class="label"><label for="testmail">Test mail</label></div>
+  <div class="controls"><input id="testmail" {{input}} name="email" type="email" autocomplete="email" value="{{.Admin.SelfEmail}}" placeholder="you@example.org"><button {{button "outline" "default"}}>{{icon "send"}}Send</button></div>
 </form>
+</div>
+</section>
 
-<h2 id="audit">Audit log</h2>
-{{with .Admin.Audit}}{{if .Kept}}
-{{if .Entries}}<table class="list audit">
-<thead><tr><th>Time (UTC)</th><th>Event</th><th>Details</th></tr></thead>
-<tbody>
-{{range .Entries}}<tr>
-<td class="time">{{.At}}</td>
-<td{{if .Warning}} class="warning"{{end}}>{{.Event}}</td>
-<td>{{range .Details}}<span class="detail"><span class="muted">{{.Key}}</span> {{.Value}}</span> {{end}}</td>
-</tr>{{end}}
-</tbody>
-</table>
-{{else}}<p class="muted small">No events{{if .Before}} older than these{{end}}.</p>{{end}}
-{{if or .Before .Older}}<p class="row small">{{if .Before}}<a href="/admin#audit">Newest</a>{{else}}<span></span>{{end}}{{if .Older}}<a href="/admin?before={{.Older}}#audit">Older</a>{{end}}</p>{{end}}
-<p class="muted small">Sign-ins, changes to accounts and sharing of the last {{.Days}}, also written to stdout as JSON lines.</p>
-{{else}}<p class="muted small">AUDIT_DAYS is 0: the events are written to stdout as JSON lines only, not kept here.</p>{{end}}{{end}}
-<p class="row small"><a href="/account">Your account</a></p>
+<section {{card "" "section"}} id="audit">
+{{with .Admin.Audit}}<div {{card "header" "sectionHeader"}}>{{icon "scroll-text"}}<h2 {{card "title" "sectionTitle"}}>Audit log</h2>{{if .Kept}}<span class="muted small end">last {{.Days}}, UTC</span>{{end}}</div>
+<div {{card "content" "sectionContent"}}>
+{{if .Kept}}{{if .Entries}}<ol class="events" tabindex="0" aria-label="Events, newest first">
+{{range .Entries}}<li><time class="muted">{{.At}}</time><div><p{{if .Warning}} class="warning"{{end}}>{{.Event}}</p>
+<p class="small">{{range .Details}}<span class="detail"><span class="muted">{{.Key}}</span> {{.Value}}</span> {{end}}</p></div></li>{{end}}
+</ol>
+{{else}}<p class="muted small note">No events{{if .Before}} older than these{{end}}.</p>{{end}}
+{{if or .Before .Older}}<p class="row small pager">{{if .Before}}<a class="go" href="/admin{{$.Admin.SortQuery "?"}}#audit">{{icon "arrow-left"}}Newest</a>{{else}}<span></span>{{end}}{{if .Older}}<a class="go" href="/admin?before={{.Older}}{{$.Admin.SortQuery "&"}}#audit">Older{{icon "arrow-right"}}</a>{{end}}</p>{{end}}
+{{else}}<p class="muted small note">AUDIT_DAYS is 0: events go to stdout only and are not kept here.</p>{{end}}
+</div>{{end}}
+</section>
 {{template "foot" .}}{{end}}
 `))
 
 var _ = must(pages.Parse(`
 {{define "adminDelete"}}{{template "head" .}}
-<div {{card "header"}}><h1 {{card "title"}}>Delete {{.Admin.DeleteName}}</h1><p {{card "description" "host"}}>{{.Host}}</p></div>
+<div {{card "header" "head"}}><span class="mark">{{icon "trash-2"}}</span><h1 {{card "title"}}>Delete {{.Admin.DeleteName}}</h1><p {{card "description" "host"}}>{{.Host}}</p></div>
 <div {{card "content" "body"}}>
 {{template "error" .Error}}
-<p>This deletes the account {{.Admin.DeleteName}} at once, every deck it owns with all their updates and images, and
-ends every sign-in of it. It cannot be undone.</p>
-{{if .Shared}}<div {{alert "destructive"}}><div {{alertDescription}}><p>These decks and spaces of the account are shared with others and are
+<p>This deletes the account at once, with every deck it owns, and ends its sign-ins. It cannot be undone.</p>
+{{if .Shared}}<div {{alert "destructive"}}>{{icon "circle-alert"}}<div {{alertDescription}}><p>These decks and spaces of the account are shared with others and are
 deleted for them too:</p><ul>{{range .Shared}}<li>{{.}}</li>{{end}}</ul></div></div>{{end}}
 {{if .HasPassword}}
 <form method="post" action="/admin/delete" class="form-grid">
-  <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="user" value="{{.Admin.DeleteID}}">
+  <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="user" value="{{.Admin.DeleteID}}">{{template "keepSort" .Admin}}
   <label>Your password ({{.Name}})<input {{input}} name="password" type="password" autocomplete="current-password" required autofocus></label>
   <button {{button "destructive" "default"}}>Delete {{.Admin.DeleteName}}</button>
 </form>
 {{else}}
-<div {{alert "default"}}><div {{alertDescription}}><p>Your own account signs in through a provider and has no password here. Set
+<div {{alert "default"}}>{{icon "info"}}<div {{alertDescription}}><p>Your own account signs in through a provider and has no password here. Set
 one on your account page first, or use <code>user delete</code> on the command line.</p></div></div>
 {{end}}
-<p class="row small"><a href="/admin">Back to the administration page</a></p>
+<p class="small"><a class="go" href="/admin{{.Admin.SortQuery "?"}}">{{icon "arrow-left"}}Back to the administration page</a></p>
 {{template "foot" .}}{{end}}
 `))
 
@@ -203,9 +213,9 @@ type adminUser struct {
 	DisplayName string
 	Email       string
 	Role        string
-	Quota       string
+	Avatar      avatar
 	QuotaValue  string
-	Used        string
+	Usage       usageBar
 	LastSignIn  string
 	Methods     []string
 	DeleteAt    string
@@ -216,6 +226,7 @@ type adminUser struct {
 type adminPending struct {
 	ID          int64
 	Name, Email string
+	Avatar      avatar
 	Confirmed   bool
 	Registered  string
 }
@@ -233,6 +244,10 @@ type adminProvider struct {
 
 // adminPage is what the administration page shows: the users and the read-only settings.
 type adminPage struct {
+	Overview adminOverview
+	// Sort is the order of Users, Sorts the links to change it
+	Sort    string
+	Sorts   []adminSort
 	Users   []adminUser
 	Pending []adminPending
 	Links   []adminLink
@@ -351,8 +366,14 @@ func (s *Server) adminData(r *http.Request, user *store.User, cookie string) (pa
 	if err != nil {
 		return pageData{}, err
 	}
-	data := pageData{Title: "Administration", Wide: true, IsAdmin: true,
-		Admin: &adminPage{CSRF: csrfToken(cookie), Self: user.ID, SelfEmail: user.Email, PublicURL: s.cfg.PublicURL,
+	usage, err := s.store.UsageByOwner(ctx)
+	if err != nil {
+		return pageData{}, err
+	}
+	order := accountSort(r.FormValue("sort"))
+	sortAccounts(users, usage, order)
+	data := pageData{Title: "Administration", Nav: "admin", Name: user.Name, Avatar: avatarOf(user), CSRF: csrfToken(cookie), IsAdmin: true,
+		Admin: &adminPage{Overview: overviewOf(users, usage), Sort: order, Sorts: sortLinks(order), CSRF: csrfToken(cookie), Self: user.ID, SelfEmail: user.Email, PublicURL: s.cfg.PublicURL,
 			Local: s.cfg.Auth.Local.Enabled, Registration: registrationText(s.cfg.Auth.Local.Registration), Mail: s.cfg.Mail.Enabled(), MailHost: s.cfg.Mail.Host,
 			InviteLinks: s.cfg.Auth.Local.Registration.InviteLinks(), InviteDays: strconv.Itoa(defaultInviteDays), InviteQuota: "default"}}
 	for _, p := range s.cfg.Auth.OIDC.Providers {
@@ -360,20 +381,16 @@ func (s *Server) adminData(r *http.Request, user *store.User, cookie string) (pa
 	}
 	for _, u := range users {
 		if u.Pending {
-			data.Admin.Pending = append(data.Admin.Pending, adminPending{ID: u.ID, Name: u.Name, Email: u.Email, Confirmed: u.EmailVerified, Registered: adminTime(u.CreatedAt)})
+			data.Admin.Pending = append(data.Admin.Pending, adminPending{ID: u.ID, Name: u.Name, Email: u.Email, Avatar: avatarOf(u), Confirmed: u.EmailVerified, Registered: adminTime(u.CreatedAt)})
 			continue
 		}
-		used, err := s.store.Usage(ctx, u.ID)
-		if err != nil {
-			return pageData{}, err
-		}
-		row := adminUser{ID: u.ID, Name: u.Name, DisplayName: u.DisplayName, Email: u.Email, Role: u.Role, Quota: s.quotaLabel(u.Quota),
-			Used: humanBytes(used), Methods: s.signInMethods(u, identities[u.ID]), Disabled: u.Disabled}
+		row := adminUser{ID: u.ID, Name: u.Name, DisplayName: u.DisplayName, Email: u.Email, Role: u.Role, Avatar: avatarOf(u),
+			Usage: usageOf(usage[u.ID], s.quotaOf(u.Quota)), Methods: s.signInMethods(u, identities[u.ID]), Disabled: u.Disabled}
 		if !u.LastSignIn.IsZero() {
 			row.LastSignIn = adminTime(u.LastSignIn)
 		}
 		if u.Deleting() {
-			row.DeleteAt = adminTime(u.DeleteAt)
+			row.DeleteAt = u.DeleteAt.Format("2 Jan 2006")
 		}
 		switch {
 		case u.Quota == nil:
@@ -498,6 +515,12 @@ func days(d time.Duration) string {
 	return "day"
 }
 
+// adminDone goes back to the administration page after an action, with the accounts in the order they were in.
+func adminDone(w http.ResponseWriter, r *http.Request, done string) {
+	page := adminPage{Sort: accountSort(r.FormValue("sort"))}
+	http.Redirect(w, r, "/admin?done="+done+page.SortQuery("&"), http.StatusSeeOther)
+}
+
 // adminTarget finds the account a form of the administration page names by its id.
 func (s *Server) adminTarget(r *http.Request) (*store.User, error) {
 	id, err := strconv.ParseInt(r.PostFormValue("user"), 10, 64)
@@ -532,10 +555,10 @@ func (s *Server) adminSetDisabled(w http.ResponseWriter, r *http.Request, disabl
 	}
 	if disabled {
 		s.auditInfo(r.Context(), "account blocked on the administration page", "user", target.Name, "by", user.Name)
-		http.Redirect(w, r, "/admin?done=disable", http.StatusSeeOther)
+		adminDone(w, r, "disable")
 	} else {
 		s.auditInfo(r.Context(), "account unblocked on the administration page", "user", target.Name, "by", user.Name)
-		http.Redirect(w, r, "/admin?done=enable", http.StatusSeeOther)
+		adminDone(w, r, "enable")
 	}
 }
 
@@ -564,7 +587,7 @@ func (s *Server) adminQuota(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auditInfo(r.Context(), "quota set on the administration page", "user", target.Name, "by", user.Name, "quota", value)
-	http.Redirect(w, r, "/admin?done=quota", http.StatusSeeOther)
+	adminDone(w, r, "quota")
 }
 
 func quotaProblem(value string) string {
@@ -619,7 +642,7 @@ func (s *Server) adminInviteLink(w http.ResponseWriter, r *http.Request) {
 	s.auditInfo(r.Context(), "invite link made on the administration page", "by", user.Name, "days", n, "quota", quotaValue)
 	// redirected, so reloading the page does not make another link; the page shows this one once
 	shown := s.newLinks.put(hashToken(cookie), s.cfg.PublicURL+"/invite?token="+token)
-	http.Redirect(w, r, "/admin?done=invite&link="+shown, http.StatusSeeOther)
+	adminDone(w, r, "invite&link="+shown)
 }
 
 // shownOnce keeps values for one browser session to take once, within a few minutes.
@@ -684,7 +707,7 @@ func (s *Server) adminWithdrawInviteLink(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	s.auditInfo(r.Context(), "invite link withdrawn on the administration page", "by", user.Name)
-	http.Redirect(w, r, "/admin?done=withdraw", http.StatusSeeOther)
+	adminDone(w, r, "withdraw")
 }
 
 // adminPendingTarget finds the account waiting for approval that a form names; it answers itself when there is none.
@@ -726,7 +749,7 @@ func (s *Server) adminApprove(w http.ResponseWriter, r *http.Request) {
 	if target.EmailVerified {
 		s.send(target.Email, "Your BrainSpace sync account is ready", "Hello "+target.Name+",\n\nan administrator approved your account. Sign in from BrainSpace under Settings › Sync.\n")
 	}
-	http.Redirect(w, r, "/admin?done=approve", http.StatusSeeOther)
+	adminDone(w, r, "approve")
 }
 
 // adminReject deletes an account that waits for approval.
@@ -740,7 +763,7 @@ func (s *Server) adminReject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auditInfo(r.Context(), "registration rejected on the administration page; account deleted", "user", target.Name, "by", user.Name)
-	http.Redirect(w, r, "/admin?done=reject", http.StatusSeeOther)
+	adminDone(w, r, "reject")
 }
 
 // adminAddUser adds an account, as `user add` does: an address given counts as confirmed. Without a password, the
@@ -810,12 +833,12 @@ func (s *Server) adminAddUser(w http.ResponseWriter, r *http.Request) {
 	}
 	s.auditInfo(ctx, "account added on the administration page", "user", created.Name, "by", user.Name, "role", role)
 	if password != "" {
-		http.Redirect(w, r, "/admin?done=add", http.StatusSeeOther)
+		adminDone(w, r, "add")
 		return
 	}
 	s.mailTo(ctx, created, "reset", emailTTL, "Your BrainSpace sync account",
 		"an administrator made you an account on this BrainSpace sync server, with the user name "+created.Name+". Set its password with this link, which works for a day:", "/reset")
-	http.Redirect(w, r, "/admin?done=addmail", http.StatusSeeOther)
+	adminDone(w, r, "addmail")
 }
 
 // adminDeletePage asks for the administrator's password before deleting an account, and names the shared decks
@@ -854,7 +877,7 @@ func (s *Server) adminDeleteForm(w http.ResponseWriter, r *http.Request, status 
 	}
 	s.page(w, status, "adminDelete", pageData{Title: "Delete " + target.Name, Name: user.Name, Error: problem, IsAdmin: true,
 		CSRF: csrfToken(cookie), HasPassword: user.PasswordHash != "", Shared: shared,
-		Admin: &adminPage{DeleteID: target.ID, DeleteName: target.Name}})
+		Admin: &adminPage{Sort: accountSort(r.FormValue("sort")), DeleteID: target.ID, DeleteName: target.Name}})
 }
 
 // adminDelete deletes an account at once, as `user delete` does, once the administrator's own password is right.
@@ -894,7 +917,7 @@ func (s *Server) adminDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auditInfo(r.Context(), "account deleted on the administration page", "user", target.Name, "by", user.Name, "address", s.clientIP(r))
-	http.Redirect(w, r, "/admin?done=delete", http.StatusSeeOther)
+	adminDone(w, r, "delete")
 }
 
 // adminPassword mails the account a link to set a new password, the same link "Forgot your password?" sends. It goes
@@ -927,7 +950,7 @@ func (s *Server) adminPassword(w http.ResponseWriter, r *http.Request) {
 	s.mailTo(r.Context(), target, "reset", resetTTL, "Set a new password for BrainSpace sync",
 		"the administrator of this BrainSpace sync server asked for a link to set a new password for your account. This link works for an hour:", "/reset")
 	s.auditInfo(r.Context(), "password reset link mailed from the administration page", "user", target.Name, "by", user.Name)
-	http.Redirect(w, r, "/admin?done=password", http.StatusSeeOther)
+	adminDone(w, r, "password")
 }
 
 // adminMail sends a test mail through the configured mailer, to the address in the form or the administrator's own.
@@ -950,7 +973,7 @@ func (s *Server) adminMail(w http.ResponseWriter, r *http.Request) {
 	default:
 		s.send(to, "A test mail from your BrainSpace sync server", "Hello,\n\nthis is a test mail from the BrainSpace sync server. Mail works.")
 		s.auditInfo(r.Context(), "test mail sent from the administration page", "to", to, "by", user.Name)
-		http.Redirect(w, r, "/admin?done=mail", http.StatusSeeOther)
+		adminDone(w, r, "mail")
 	}
 }
 
