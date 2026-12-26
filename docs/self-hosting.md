@@ -51,7 +51,19 @@ sync.example.org {
 }
 ```
 
-(`flush_interval -1` passes the server's change notifications on at once; with nginx use `proxy_buffering off`.)
+`flush_interval -1` passes the server's change notifications on at once. Newer apps get them over a WebSocket at
+`/api/v1/socket`, which Caddy passes on by itself. nginx needs to be told:
+
+```
+location / {
+    proxy_pass http://localhost:8080;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_buffering off;
+}
+```
+
 A client that opens the notifications with a ticket has it in the address, so it can appear in the proxy's access
 log; a ticket works once and for a minute only. Tickets and notifications live in the server's memory: run one
 server process per database.

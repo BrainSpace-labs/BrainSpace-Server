@@ -86,6 +86,28 @@ func TestTheSocketPushesUpdatesOfOpenSpacesOnly(t *testing.T) {
 	})
 }
 
+func TestEveryMemberIsToldWhenTheMembersChange(t *testing.T) {
+	p := spaceOwners(t, "", nil)
+	p.ada.makeLink(linkID(1), "write", nil, nil)
+	mine := openSocket(t, p.ada)
+	p.bob.join(200, linkID(1), keyID)
+	changed := appendName([]byte{socketChanged}, space)
+	mine.expect(changed)
+	his := openSocket(t, p.bob)
+
+	p.ada.expect(204, "PUT", "/docs/"+space+"/members/bob", []byte(`{"role":"read","keys":[]}`))
+	mine.expect(changed)
+	his.expect(changed)
+	bob, err := p.f.store.UserByName(context.Background(), "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.f.srv.deleteTheAccount(context.Background(), bob); err != nil {
+		t.Fatal(err)
+	}
+	mine.expect(changed)
+}
+
 func TestTheSocketNeedsASignInAndEndsWithIt(t *testing.T) {
 	f := start(t, "", nil)
 	f.addUser("ada", "correct horse battery")
