@@ -33,6 +33,8 @@ const launch = () => {
   }, 2500)
 }
 
+addEventListener('hashchange', () => location.reload())
+
 if (!isWhole) show('cut')
 else {
   show('copy')
