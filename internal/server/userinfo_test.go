@@ -16,8 +16,7 @@ func (f *fixture) statusThroughProvider() int {
 	return res.StatusCode
 }
 
-// withoutProfile is a provider that gives the profile only at its userinfo endpoint.
-func withoutProfile(t *testing.T, status int, claims map[string]any) *issuer {
+func profileOnlyAtUserInfo(t *testing.T, status int, claims map[string]any) *issuer {
 	idp := newIssuer(t)
 	idp.extra = map[string]any{"preferred_username": nil, "email": nil, "email_verified": nil}
 	idp.userInfo = func() (int, map[string]any) { return status, claims }
@@ -25,7 +24,7 @@ func withoutProfile(t *testing.T, status int, claims map[string]any) *issuer {
 }
 
 func TestProfileFromUserInfo(t *testing.T) {
-	idp := withoutProfile(t, 200, map[string]any{"sub": "sub-1", "preferred_username": "ada", "name": "Ada Lovelace", "email": "ada@example.org",
+	idp := profileOnlyAtUserInfo(t, 200, map[string]any{"sub": "sub-1", "preferred_username": "ada", "name": "Ada Lovelace", "email": "ada@example.org",
 		"email_verified": true, "groups": []string{"brainspace", "admins"}, "quota_mb": 5, "sid": "not-from-here"})
 	f := start(t, "", withProvider(idp, func(p *config.OIDCProvider) {
 		p.AllowedDomains = []string{"example.org"}
@@ -74,7 +73,7 @@ func TestUserInfoVerifiesOnlyItsOwnAddress(t *testing.T) {
 		"email_verified without an address": {"sub": "sub-1", "preferred_username": "ada", "email_verified": true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			idp := withoutProfile(t, 200, claims)
+			idp := profileOnlyAtUserInfo(t, 200, claims)
 			idp.extra["email"] = "someone-else@example.org"
 			f := start(t, "", withProvider(idp, nil))
 			if status := f.statusThroughProvider(); status != 303 {
@@ -105,7 +104,7 @@ func TestUserInfoThatCannotBeUsed(t *testing.T) {
 		{"someone else, with nothing that decides", 200, someoneElse, nil, 303},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			f := start(t, "", withProvider(withoutProfile(t, c.status, c.claims), c.change))
+			f := start(t, "", withProvider(profileOnlyAtUserInfo(t, c.status, c.claims), c.change))
 			if status := f.statusThroughProvider(); status != c.want {
 				t.Fatalf("%d, want %d", status, c.want)
 			}
