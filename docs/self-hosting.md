@@ -517,8 +517,9 @@ files are `media/<doc_pk>/<media_id>`.
 Every hour, too, the server looks in the folders of existing decks for image files the database does not list, such as
 one of an upload the server stopped in the middle of. It removes a file it has found unlisted for a day since it
 started, and the temporary files of uploads nothing was written to for more than a day. A file it cannot remove is
-logged as an error and tried again an hour later. So do not leave the server running with an older database than its
-`media/` belongs to: when you restore a [backup](#backup), restore both before you start it.
+logged as an error and tried again an hour later. The day starts again with every start of the server, so a server that
+is stopped every day, for example for a backup, does not remove unlisted images. Do not leave the server running with
+an older database than its `media/` belongs to: when you restore a [backup](#backup), restore both before you start it.
 
 The account page at `/account` (sign in on the server's sign-in page) deletes the account too, at `/account/delete`
 after the account's password, and downloads everything the server holds for it at `/account/export`. An app gets

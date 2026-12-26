@@ -26,7 +26,7 @@
   start and every hour until the file is gone.
 - Every hour the server also removes the image files that no existing deck has listed in the database for a day, such as
   one of an upload the server stopped in the middle of, and the temporary files of uploads that are more than a day
-  old. No API or feature changes.
+  old. The day starts again with every start of the server. No API or feature changes.
 
 ## 0.3.0 (2026-12-02)
 
