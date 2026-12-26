@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/BrainSpace-app/BrainSpace-Server/internal/store"
 )
@@ -503,6 +504,113 @@ func removeImageFolders(ctx context.Context, st *store.Store, dataDir string, pk
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// staleUpload is how long nothing was written to a temporary upload file when no upload writes to it any more, beyond
+// the longest time an upload may take.
+const staleUpload = 24 * time.Hour
+
+// unlistedGrace is how long the database must not have listed an image file before it is removed. A server that runs
+// with an older or a wrong database for a while, as when a backup is restored in several steps, removes nothing the
+// right database still needs.
+const unlistedGrace = 24 * time.Hour
+
+var temporaryPattern = regexp.MustCompile(`^[0-9a-f]{32,128}\.tmp-[0-9]+$`)
+
+// removeUnlistedImages removes the image files of existing documents that the database has not listed for
+// unlistedGrace, such as one of an upload the server stopped in the middle of, and the temporary files of old uploads.
+// The folders of deleted documents are left to RemoveLeftImages, which is the only caller.
+func (s *Server) removeUnlistedImages(ctx context.Context) error {
+	folders, err := os.ReadDir(filepath.Join(s.cfg.DataDir, "media"))
+	if err != nil {
+		return ignoreGone(err)
+	}
+	var errs []error
+	since := map[string]time.Time{}
+	for _, folder := range folders {
+		pk, err := strconv.ParseInt(folder.Name(), 10, 64)
+		if err != nil || !folder.IsDir() {
+			continue
+		}
+		doc := &store.Doc{PK: pk}
+		files, listed, err := s.imageFiles(ctx, doc)
+		if err != nil {
+			// a short failure does not start the wait of the files again
+			for path, first := range s.unlistedSince {
+				if filepath.Dir(path) == mediaDir(s.cfg.DataDir, pk) {
+					since[path] = first
+				}
+			}
+			errs = append(errs, err)
+			continue
+		}
+		errs = append(errs, s.removeUnlistedOf(ctx, doc, files, listed, since))
+	}
+	s.unlistedSince = since
+	return errors.Join(errs...)
+}
+
+// imageFiles returns the files in the folder of an existing document and the images the database lists for it.
+func (s *Server) imageFiles(ctx context.Context, doc *store.Doc) ([]os.DirEntry, map[string]bool, error) {
+	if exists, err := s.store.DocExists(ctx, doc.PK); err != nil || !exists {
+		return nil, nil, err
+	}
+	files, err := os.ReadDir(mediaDir(s.cfg.DataDir, doc.PK))
+	if err != nil {
+		return nil, nil, ignoreGone(err)
+	}
+	listed, err := s.store.MediaIDs(ctx, doc)
+	return files, listed, err
+}
+
+func (s *Server) removeUnlistedOf(ctx context.Context, doc *store.Doc, files []os.DirEntry, listed map[string]bool, since map[string]time.Time) error {
+	var errs []error
+	for _, file := range files {
+		name, path := file.Name(), s.mediaPath(doc, file.Name())
+		switch {
+		case !file.Type().IsRegular():
+		case mediaPattern.MatchString(name) && !listed[name]:
+			first, seen := s.unlistedSince[path]
+			if !seen {
+				first = time.Now()
+			}
+			if time.Since(first) < unlistedGrace {
+				since[path] = first
+			} else if err := s.removeUnlisted(ctx, doc, name); err != nil {
+				since[path] = first
+				errs = append(errs, err)
+			}
+		case temporaryPattern.MatchString(name):
+			errs = append(errs, ignoreGone(removeOlder(file, path, staleUpload+bodyTimeoutFor(s.cfg.MaxUploadBytes))))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// removeUnlisted takes its turn with the uploads and deletions of the image, so it never removes a file an upload has
+// just moved into place and is about to note.
+func (s *Server) removeUnlisted(ctx context.Context, doc *store.Doc, id string) error {
+	path := s.mediaPath(doc, id)
+	defer s.placing.lock(path)()
+	if listed, err := s.store.HasMedia(ctx, doc.PK, id); err != nil || listed {
+		return err
+	}
+	return ignoreGone(os.Remove(path))
+}
+
+func removeOlder(file os.DirEntry, path string, age time.Duration) error {
+	info, err := file.Info()
+	if err != nil || time.Since(info.ModTime()) <= age {
+		return err
+	}
+	return os.Remove(path)
+}
+
+func ignoreGone(err error) error {
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
 }
 
 // queryMedia tells which of the ids in the body the document has.

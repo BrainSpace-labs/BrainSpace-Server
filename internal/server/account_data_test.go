@@ -459,3 +459,145 @@ func TestImagesLeftByADeletionAreNotedAndRemovedLater(t *testing.T) {
 		})
 	}
 }
+
+func TestImageFilesNoDocumentListsAreRemoved(t *testing.T) {
+	for name, database := range databases(t) {
+		t.Run(name, func(t *testing.T) {
+			f := start(t, database, nil)
+			ctx := context.Background()
+			f.addUser("ada", "correct horse battery")
+			ada := f.signIn("ada", "correct horse battery")
+			ada.expect(200, "POST", "/docs/"+deck+"/updates", []byte("card"))
+			ada.expect(204, "PUT", "/docs/"+deck+"/media/"+image, []byte("image bytes"))
+			user, _ := f.store.UserByName(ctx, "ada")
+			doc, err := f.store.Doc(ctx, user.ID, deck)
+			if err != nil {
+				t.Fatal(err)
+			}
+			images := mediaDir(f.cfg.DataDir, doc.PK)
+			unlisted := filepath.Join(images, strings.Repeat("cd", 32))
+			staleUpload := filepath.Join(images, image+".tmp-1")
+			runningUpload := filepath.Join(images, image+".tmp-2")
+			otherFile := filepath.Join(images, "notes.txt")
+			oldOtherFile := filepath.Join(images, "notes.tmp-backup")
+			oldFolder := filepath.Join(images, image+".tmp-3")
+			deletedDoc := filepath.Join(mediaDir(f.cfg.DataDir, doc.PK+1000), strings.Repeat("ef", 32))
+			for _, path := range []string{unlisted, staleUpload, runningUpload, otherFile, oldOtherFile, deletedDoc} {
+				if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte("left"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.Mkdir(oldFolder, 0o750); err != nil {
+				t.Fatal(err)
+			}
+			old := time.Now().Add(-25 * time.Hour)
+			for _, path := range []string{staleUpload, oldOtherFile, oldFolder, unlisted} {
+				if err := os.Chtimes(path, old, old); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			f.removeUnlistedImages()
+			if _, err := os.Stat(unlisted); err != nil {
+				t.Fatalf("an unlisted image is removed at first sight: %v", err)
+			}
+			f.passUnlistedGrace()
+			f.removeUnlistedImages()
+			for _, path := range []string{unlisted, staleUpload} {
+				if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("%s is left: %v", filepath.Base(path), err)
+				}
+			}
+			for _, path := range []string{filepath.Join(images, image), runningUpload, otherFile, oldOtherFile, oldFolder, deletedDoc} {
+				if _, err := os.Stat(path); err != nil {
+					t.Errorf("%s is removed: %v", filepath.Base(path), err)
+				}
+			}
+			ada.expect(200, "GET", "/docs/"+deck+"/media/"+image, nil)
+		})
+	}
+}
+
+// A server that ran with an older database must not have removed the images the right one lists.
+func TestAnImageTheDatabaseListsAgainKeepsItsFile(t *testing.T) {
+	for name, database := range databases(t) {
+		t.Run(name, func(t *testing.T) {
+			f := start(t, database, nil)
+			f.addUser("ada", "correct horse battery")
+			ada := f.signIn("ada", "correct horse battery")
+			path := "/docs/" + deck + "/media/" + image
+			ada.expect(204, "PUT", path, []byte("image bytes"))
+			doc, err := f.store.Doc(t.Context(), f.userID("ada"), deck)
+			if err != nil {
+				t.Fatal(err)
+			}
+			file := f.srv.mediaPath(doc, image)
+			unlisted := file[:len(file)-2] + "cd"
+			if err := os.Rename(file, unlisted); err != nil {
+				t.Fatal(err)
+			}
+			f.removeUnlistedImages()
+			f.passUnlistedGrace()
+			if _, err := f.store.AddMedia(t.Context(), doc, filepath.Base(unlisted), 11, 0); err != nil {
+				t.Fatal(err)
+			}
+			f.removeUnlistedImages()
+			if _, err := os.Stat(unlisted); err != nil {
+				t.Fatalf("the file of a listed image: %v", err)
+			}
+			if len(f.srv.unlistedSince) != 0 {
+				t.Fatalf("still noted as unlisted: %v", f.srv.unlistedSince)
+			}
+		})
+	}
+}
+
+func TestAFailedSweepDoesNotStartTheWaitAgain(t *testing.T) {
+	for name, database := range databases(t) {
+		t.Run(name, func(t *testing.T) {
+			f := start(t, database, nil)
+			f.addUser("ada", "correct horse battery")
+			ada := f.signIn("ada", "correct horse battery")
+			ada.expect(204, "PUT", "/docs/"+deck+"/media/"+image, []byte("image bytes"))
+			doc, err := f.store.Doc(t.Context(), f.userID("ada"), deck)
+			if err != nil {
+				t.Fatal(err)
+			}
+			unlisted := f.srv.mediaPath(doc, strings.Repeat("cd", 32))
+			if err := os.WriteFile(unlisted, []byte("left"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			f.removeUnlistedImages()
+			f.passUnlistedGrace()
+			unreachable, cancel := context.WithCancel(t.Context())
+			cancel()
+			if err := f.srv.removeUnlistedImages(unreachable); err == nil {
+				t.Fatal("a sweep without the database does not fail")
+			}
+			f.removeUnlistedImages()
+			if _, err := os.Stat(unlisted); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("the file: %v", err)
+			}
+			if len(f.srv.unlistedSince) != 0 {
+				t.Fatalf("still noted as unlisted: %v", f.srv.unlistedSince)
+			}
+		})
+	}
+}
+
+func (f *fixture) removeUnlistedImages() {
+	f.t.Helper()
+	if err := f.srv.removeUnlistedImages(f.t.Context()); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// passUnlistedGrace makes every image noted as unlisted old enough to be removed.
+func (f *fixture) passUnlistedGrace() {
+	for path := range f.srv.unlistedSince {
+		f.srv.unlistedSince[path] = time.Now().Add(-unlistedGrace)
+	}
+}

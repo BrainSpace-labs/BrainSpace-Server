@@ -88,6 +88,8 @@ type Server struct {
 	touched recent
 	// image paths an upload is moving into place
 	placing pathLocks
+	// image files the database does not list, by path, and when that was first seen; only for RemoveLeftImages
+	unlistedSince map[string]time.Time
 	// invite links just made, for the administration page to show once
 	newLinks shownOnce
 }

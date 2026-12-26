@@ -462,8 +462,9 @@ func (s *Server) deleted(ctx context.Context, user *store.User, docs []store.Del
 	return nil
 }
 
-// RemoveLeftImages tries to remove the image folders of deleted documents and the files of deleted images left on the
-// disk now and then every hour, until ctx ends. What is still left is logged as an error each time.
+// RemoveLeftImages tries to remove the image folders of deleted documents, the files of deleted images and the image
+// files no document lists that are left on the disk, now and then every hour, until ctx ends. What is still left is
+// logged as an error each time.
 func (s *Server) RemoveLeftImages(ctx context.Context) {
 	ticker := time.NewTicker(time.Hour)
 	defer ticker.Stop()
@@ -471,6 +472,9 @@ func (s *Server) RemoveLeftImages(ctx context.Context) {
 		err := errors.Join(RemoveLeftImages(ctx, s.store, s.cfg.DataDir), s.removeLeftImageFiles(ctx))
 		if err != nil && ctx.Err() == nil {
 			s.log.Error("deleted images are left on the disk; trying again in an hour", "err", err)
+		}
+		if err := s.removeUnlistedImages(ctx); err != nil && ctx.Err() == nil {
+			s.log.Error("removing the images no document lists failed; trying again in an hour", "err", err)
 		}
 		select {
 		case <-ctx.Done():
