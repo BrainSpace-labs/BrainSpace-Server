@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"slices"
 	"testing"
 	"time"
 
@@ -45,41 +46,18 @@ func (c *socketClient) send(message []byte) {
 	}
 }
 
-func (c *socketClient) watch(hub *hub, userID int64, docs ...string) {
+func (c *socketClient) watch(docs ...string) {
 	c.t.Helper()
 	message := []byte{socketWatch}
 	for _, doc := range docs {
 		message = appendName(message, doc)
 	}
 	c.send(message)
-	for range 500 {
-		if hub.watching(userID, docs) {
-			return
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
-	c.t.Fatal("the server did not take the watch message")
-}
-
-func (h *hub) watching(userID int64, docs []string) bool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	for l := range h.listeners[userID] {
-		watched := l.watched.Load()
-		if watched == nil || len(*watched) != len(docs) {
-			return false
-		}
-		for _, doc := range docs {
-			if !(*watched)[doc] {
-				return false
-			}
-		}
-	}
-	return len(h.listeners[userID]) > 0
+	c.expect([]byte{socketAlive})
 }
 
 func pushed(doc string, seq uint64, data string) []byte {
-	return append(binary.BigEndian.AppendUint64(appendName([]byte{socketUpdate}, doc), seq), data...)
+	return append(binary.AppendUvarint(appendName([]byte{socketUpdate}, doc), seq), data...)
 }
 
 func TestTheSocketPushesUpdatesOfOpenSpacesOnly(t *testing.T) {
@@ -87,15 +65,11 @@ func TestTheSocketPushesUpdatesOfOpenSpacesOnly(t *testing.T) {
 		p := spaceOwners(t, database, nil)
 		p.ada.makeLink(linkID(1), "write", nil, nil)
 		p.bob.join(200, linkID(1), keyID)
-		bob, err := p.f.store.UserByName(context.Background(), "bob")
-		if err != nil {
-			t.Fatal(err)
-		}
 		mine, his := openSocket(t, p.ada), openSocket(t, p.bob)
 		seq := uint64(len(p.ada.updates(space, 0)))
 
 		p.ada.expect(200, "POST", "/docs/"+space+"/updates", []byte("unseen"))
-		his.watch(p.f.srv.hub, bob.ID, space)
+		his.watch(space)
 		p.ada.expect(200, "POST", "/docs/"+space+"/updates", []byte("small"))
 		his.expect(pushed(space, seq+2, "small"))
 		p.ada.expect(200, "POST", "/docs/"+space+"/updates", bytes.Repeat([]byte("x"), maxPushedBytes+1))
@@ -104,7 +78,7 @@ func TestTheSocketPushesUpdatesOfOpenSpacesOnly(t *testing.T) {
 		mine.send(append(appendName([]byte{socketSayPresence}, space), "here"...))
 		his.expect(append(appendName(appendName([]byte{socketPresence}, space), "ada"), "here"...))
 
-		his.watch(p.f.srv.hub, bob.ID)
+		his.watch()
 		p.ada.expect(200, "POST", "/docs/"+space+"/updates", []byte("unseen again"))
 		p.ada.expect(204, "DELETE", "/docs/"+space+"/members/bob", nil)
 		his.expect(appendName([]byte{socketChanged}, space))
@@ -130,7 +104,7 @@ func TestTheSocketNeedsASignInAndEndsWithIt(t *testing.T) {
 	if _, res, err := websocket.Dial(ctx, f.server.URL+"/api/v1/socket?ticket="+ticket, nil); err == nil || res.StatusCode != 401 {
 		t.Fatalf("a ticket used twice: %v", err)
 	}
-	for _, broken := range [][]byte{{}, {99}, {socketWatch, 200, 'x'}, {socketSayPresence}, appendName([]byte{socketSayPresence}, "s-unknown")} {
+	for _, broken := range [][]byte{{}, {99}, {socketWatch, 90, 'x'}, {socketSayPresence}, appendName([]byte{socketSayPresence}, "s-unknown")} {
 		if err := conn.Write(ctx, websocket.MessageBinary, broken); err != nil {
 			t.Fatal(err)
 		}
@@ -148,14 +122,43 @@ func TestASlowSocketIsToldThatItMissedSomething(t *testing.T) {
 	for range cap(l.events) {
 		h.updated([]int64{1}, deck, "b", 1, nil)
 	}
-	if l.behind.Load() {
+	if len(l.behind) > 0 {
 		t.Fatal("behind before anything was dropped")
 	}
 	h.updated([]int64{1}, deck, "b", 2, nil)
-	if !l.behind.Load() {
+	if len(l.behind) == 0 {
 		t.Fatal("a dropped event is not noted")
 	}
 	if h.updated([]int64{1}, deck, "a", 3, nil); len(l.events) != cap(l.events) {
 		t.Fatal("an event of its own was queued")
 	}
+}
+
+func FuzzReadNames(f *testing.F) {
+	f.Add([]byte{})
+	f.Add(appendName(appendName(nil, deck), "ada"))
+	f.Add([]byte{5, 'a'})
+	f.Add(bytes.Repeat([]byte{0xff}, 12))
+	f.Add(binary.AppendUvarint(nil, 1<<63))
+	f.Add(binary.AppendUvarint(nil, maxNameBytes+1))
+	f.Add(make([]byte, maxWatched+1))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		names, ok := readNames(data)
+		if !ok {
+			return
+		}
+		if len(names) > maxWatched {
+			t.Fatalf("%d names", len(names))
+		}
+		var again []byte
+		for _, name := range names {
+			if len(name) > maxNameBytes {
+				t.Fatalf("a name of %d bytes", len(name))
+			}
+			again = appendName(again, name)
+		}
+		if back, ok := readNames(again); !ok || !slices.Equal(back, names) {
+			t.Fatalf("%q came back as %q", names, back)
+		}
+	})
 }

@@ -32,6 +32,7 @@ const (
 	// maxSocketBytes holds a presence message, or a watch message with maxWatched documents
 	maxSocketBytes = 32 << 10
 	maxWatched     = 200
+	maxNameBytes   = 100
 	socketTimeout  = 10 * time.Second
 )
 
@@ -66,10 +67,9 @@ func (s *Server) socket(w http.ResponseWriter, r *http.Request, user *store.User
 		case <-ctx.Done():
 			return
 		case e := <-l.events:
-			if l.behind.CompareAndSwap(true, false) && writeSocket(ctx, conn, []byte{socketBehind}) != nil {
-				return
-			}
 			message = e.message()
+		case <-l.behind:
+			message = []byte{socketBehind}
 		case <-ping.C:
 			if _, err := s.store.SessionUser(ctx, session); errors.Is(err, store.ErrNotFound) {
 				if missed++; missed == 2 {
@@ -104,8 +104,12 @@ func (s *Server) hearSocket(ctx context.Context, conn *websocket.Conn, user *sto
 		}
 		switch message[0] {
 		case socketWatch:
-			if docs, ok := readNames(message[1:]); ok && len(docs) <= maxWatched {
+			if docs, ok := readNames(message[1:]); ok {
 				l.watch(docs)
+				// tells the app that it misses nothing of these from here on, so that it can read what it lacks
+				if writeSocket(ctx, conn, []byte{socketAlive}) != nil {
+					return
+				}
 			}
 		case socketSayPresence:
 			if doc, data, ok := cutName(message[1:]); ok {
@@ -146,7 +150,7 @@ func (e event) message() []byte {
 		if e.seq == 0 {
 			return appendName([]byte{socketChanged}, e.doc)
 		}
-		out := binary.BigEndian.AppendUint64(appendName([]byte{socketUpdate}, e.doc), uint64(e.seq))
+		out := binary.AppendUvarint(appendName([]byte{socketUpdate}, e.doc), uint64(e.seq))
 		return append(out, e.bytes...)
 	case "presence":
 		return append(appendName(appendName([]byte{socketPresence}, e.doc), e.from), e.bytes...)
@@ -156,24 +160,26 @@ func (e event) message() []byte {
 	return nil
 }
 
+// appendName and cutName write and read a name as lib0 does, the encoding library of Yjs that the app uses: its
+// length as an unsigned varint, then its bytes.
 func appendName(out []byte, name string) []byte {
-	out = append(out, byte(len(name)))
-	return append(out, name...)
+	return append(binary.AppendUvarint(out, uint64(len(name))), name...)
 }
 
-func cutName(data []byte) (string, []byte, bool) {
-	if len(data) == 0 || len(data) < 1+int(data[0]) {
+func cutName(data []byte) (name string, rest []byte, ok bool) {
+	size, n := binary.Uvarint(data)
+	if n <= 0 || size > maxNameBytes || size > uint64(len(data)-n) {
 		return "", nil, false
 	}
-	end := 1 + int(data[0])
-	return string(data[1:end]), data[end:], true
+	data = data[n:]
+	return string(data[:size]), data[size:], true
 }
 
 func readNames(data []byte) ([]string, bool) {
 	names := []string{}
 	for len(data) > 0 {
 		name, rest, ok := cutName(data)
-		if !ok {
+		if !ok || len(names) == maxWatched {
 			return nil, false
 		}
 		names, data = append(names, name), rest

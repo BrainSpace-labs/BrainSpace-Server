@@ -613,7 +613,7 @@ type listener struct {
 	events   chan event
 	isSocket bool
 	session  string
-	behind   atomic.Bool
+	behind   chan struct{}
 	watched  atomic.Pointer[map[string]bool]
 }
 
@@ -649,7 +649,7 @@ func (h *hub) listen(userID int64) (chan event, func()) {
 }
 
 func (h *hub) follow(userID int64, session string) (*listener, func()) {
-	l := &listener{events: make(chan event, 4*streamBuffer), isSocket: true, session: session}
+	l := &listener{events: make(chan event, 4*streamBuffer), isSocket: true, session: session, behind: make(chan struct{}, 1)}
 	return l, h.add(userID, l)
 }
 
@@ -703,7 +703,10 @@ func (h *hub) send(userIDs []int64, e event, keepFree int) {
 			select {
 			case l.events <- e:
 			default:
-				l.behind.Store(true)
+				select {
+				case l.behind <- struct{}{}:
+				default:
+				}
 			}
 		}
 	}
