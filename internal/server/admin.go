@@ -180,7 +180,7 @@ var _ = must(pages.Parse(`
 {{template "error" .Error}}
 <p>This deletes the account {{.Admin.DeleteName}} at once, every deck it owns with all their updates and images, and
 ends every sign-in of it. It cannot be undone.</p>
-{{if .Shared}}<div {{alert "destructive"}}><div {{alertDescription}}><p>These decks of the account are shared with others and are
+{{if .Shared}}<div {{alert "destructive"}}><div {{alertDescription}}><p>These decks and spaces of the account are shared with others and are
 deleted for them too:</p><ul>{{range .Shared}}<li>{{.}}</li>{{end}}</ul></div></div>{{end}}
 {{if .HasPassword}}
 <form method="post" action="/admin/delete" class="form-grid">
