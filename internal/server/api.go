@@ -1211,8 +1211,10 @@ func (s *Server) acceptInvitation(w http.ResponseWriter, r *http.Request, user *
 		s.failStore(w, err)
 		return
 	}
-	if doc, err := s.store.Doc(r.Context(), user.ID, i.DocID); err == nil {
+	if doc, err := s.store.Doc(context.WithoutCancel(r.Context()), user.ID, i.DocID); err == nil {
 		s.changed(r.Context(), doc)
+	} else {
+		s.log.Error("telling the members of an accepted invitation", "error", err)
 	}
 	if i.Role == "owner" {
 		s.auditInfo(r.Context(), "ownership transferred", "doc", i.DocID, "from", i.Owner, "to", user.Name)
