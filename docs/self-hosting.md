@@ -60,9 +60,14 @@ location / {
     proxy_http_version 1.1;
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection "upgrade";
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    client_max_body_size 64m;
     proxy_buffering off;
 }
 ```
+
+`client_max_body_size` has to be at least `MAX_UPLOAD_MB` (default 64); nginx itself allows only 1 MB. The
+`X-Forwarded-For` line passes on who asks: without it `TRUSTED_PROXY` below would trust an address the client made up.
 
 A client that opens the notifications with a ticket has it in the address, so it can appear in the proxy's access
 log; a ticket works once and for a minute only. Tickets and notifications live in the server's memory: run one
