@@ -272,15 +272,15 @@ var pages = template.Must(template.New("pages").Funcs(componentFuncs).Parse(`
 {{template "foot" .}}{{end}}
 `))
 
-//go:embed assets/icon.svg assets/theme.css assets/pages.css assets/*.module.css assets/icons/*.svg
+//go:embed assets/icon.svg assets/theme.css assets/pages.css assets/join.js assets/*.module.css assets/icons/*.svg
 var assetFiles embed.FS
 
-var assetTypes = map[string]string{".svg": "image/svg+xml", ".css": "text/css; charset=utf-8"}
+var assetTypes = map[string]string{".svg": "image/svg+xml", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8"}
 
 // look changes with the assets, so a browser never shows a page with the styles of an older server.
 var look = func() string {
 	sum := sha256.New()
-	for _, name := range []string{"icon.svg", "theme.css", "pages.css"} {
+	for _, name := range []string{"icon.svg", "theme.css", "pages.css", "join.js"} {
 		data, err := assetFiles.ReadFile("assets/" + name)
 		if err != nil {
 			panic(err)
@@ -312,7 +312,9 @@ func (s *Server) asset(w http.ResponseWriter, r *http.Request) {
 type pageData struct {
 	// NoForms closes a page without forms to them; Address and NewAccount are for the page of a share link: the
 	// server's address and how one gets an account here
-	NoForms      bool
+	NoForms bool
+	// Script lets the page run the server's own script files
+	Script       bool
 	Address      string
 	NewAccount   []string
 	Title        string
@@ -390,7 +392,11 @@ func (s *Server) page(w http.ResponseWriter, status int, name string, data pageD
 	if data.NoForms {
 		formTargets = "'none'"
 	}
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; img-src 'self'; form-action "+formTargets+"; base-uri 'none'")
+	scripts := ""
+	if data.Script {
+		scripts = "script-src 'self'; "
+	}
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; "+scripts+"style-src 'self'; img-src 'self'; form-action "+formTargets+"; base-uri 'none'")
 	w.WriteHeader(status)
 	if err := pages.ExecuteTemplate(w, name, data); err != nil {
 		s.log.Error("page", "error", err)

@@ -244,29 +244,43 @@ func (s *Server) joinLink(w http.ResponseWriter, r *http.Request, user *store.Us
 
 var _ = must(pages.Parse(`
 {{define "join"}}{{template "head" .}}
-<div {{card "header" "head"}}><span class="mark">{{icon "users"}}</span><h1 {{card "title"}}>Join in BrainSpace</h1><p {{card "description" "host"}}>Someone shares a space or a deck with you on {{.Host}}</p></div>
-<div {{card "content" "body"}}>
-<p>You join in the BrainSpace app on your computer, not on this page.</p>
-<ol class="steps">
-  <li>Install <a href="https://github.com/BrainSpace-app/BrainSpace/releases/latest" rel="noopener noreferrer">BrainSpace</a>, unless you have it.</li>
-  <li>In BrainSpace, open Settings › Sync › Sync server, enter <code class="address">{{.Address}}</code> and sign in. Skip this if you are connected to this server already.</li>
-  <li>Copy the whole link of this page from your browser's address bar, with the part after the <code>#</code>.</li>
-  <li>In BrainSpace, choose <strong>Join a shared space…</strong> and paste the link.</li>
-</ol>
-<h2>No account on this server yet?</h2>
-{{range .NewAccount}}<p>{{.}}</p>
-{{end}}<p class="muted small">Whoever has the whole link can join, so pass it on only to people who should. The part after the <code>#</code> opens what is shared. Your browser does not send it to this server.</p>
+<div class="scene" id="scene" aria-hidden="true">
+<span class="halo"></span><span class="ring"></span>
+<img class="planet" src="/assets/icon.svg?v={{.Look}}" alt="">
+<span class="rider avatar tint0">{{icon "user"}}</span><span class="rider avatar tint1">{{icon "user"}}</span><span class="rider avatar tint4">{{icon "user"}}</span>
+<span class="bit tint2">{{icon "layers"}}</span><span class="bit tint3">{{icon "file-text"}}</span><span class="bit tint0">{{icon "image"}}</span><span class="bit tint4">{{icon "link"}}</span>
+</div>
+<div {{card "content" "body" "invite"}}>
+<h1>You’re invited!</h1>
+<p class="muted">Learn together in a shared space.</p>
+<div class="join">
+<a {{button "default" "default"}} id="open" hidden>{{icon "users"}}Open in BrainSpace</a>
+<button {{button "outline" "default"}} type="button" id="copy" hidden>{{icon "copy"}}<span id="copylabel" role="status">Copy link</span></button>
+<a {{button "outline" "default"}} href="https://github.com/BrainSpace-app/BrainSpace/releases/latest" rel="noopener noreferrer">{{icon "download"}}Get the app</a>
+</div>
+<div role="status">
+<p class="small" id="paste" hidden>Not open yet? In BrainSpace on your computer, choose <strong>Join a shared space…</strong> and paste the link.</p>
+<p class="small" id="byhand" hidden>Copy this page’s whole address from the address bar.</p>
+<p class="small" id="cut" hidden>The end of this link is missing. Ask for the whole link.</p>
+</div>
+<noscript><p class="small">Copy this page’s whole address. In BrainSpace, choose <strong>Join a shared space…</strong> and paste it.</p></noscript>
+<details class="small"><summary>No account yet?{{icon "chevron-down"}}</summary>
+{{range .NewAccount}}<p class="muted">{{.}}</p>
+{{end}}<p class="muted">Server: <code class="address">{{.Address}}</code></p></details>
+</div>
+<script src="/assets/join.js?v={{.Look}}"></script>
 {{template "foot" .}}{{end}}
 `))
 
-// joinPage tells someone who opens a share link in a browser how to join. It has no script and looks nothing up, so
-// it says nothing about whether the link works. It must never redirect: a browser would carry the secret along.
+// joinPage hands the share link someone opens in a browser to the app. It looks nothing up, so it says nothing about
+// whether the link works. Its script reads the secret after the #, sends it nowhere, and the page's policy blocks connections. It must
+// never redirect: a browser would carry the secret along.
 func (s *Server) joinPage(w http.ResponseWriter, r *http.Request) {
 	if !linkPattern.MatchString(r.PathValue("id")) {
 		s.message(w, http.StatusNotFound, "This link is not complete", "Ask whoever sent it for the whole link, and copy it in one piece.")
 		return
 	}
-	s.page(w, http.StatusOK, "join", pageData{Title: "Join in BrainSpace", NoForms: true, Address: s.cfg.PublicURL, NewAccount: s.waysToAnAccount()})
+	s.page(w, http.StatusOK, "join", pageData{Title: "You’re invited", NoForms: true, Script: true, Address: s.cfg.PublicURL, NewAccount: s.waysToAnAccount()})
 }
 
 // waysToAnAccount tells how someone gets an account here, as the configuration allows.

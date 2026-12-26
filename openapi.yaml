@@ -1004,8 +1004,9 @@ paths:
       summary: The page a share link opens in a browser (feature `share-links`)
       security: []
       description: |
-        Says how to join in the app, with this server's address, and how to get an account here. It has no script and
-        says nothing about whether the link works. The secret is after the `#`, which a browser does not send.
+        Opens the app with `brainspace://join?link=<the whole link, encoded>` on a Mac, copies the link elsewhere, and says
+        how to get an account here. It says nothing about whether the link works. The secret is after the `#`, which a
+        browser does not send; the page's script (`/assets/join.js`) reads it, sends it nowhere, and the page's policy blocks connections.
       responses:
         "200": { description: The page }
         "404": { description: The address has no complete link id. }
