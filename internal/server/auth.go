@@ -957,6 +957,8 @@ type oidcProvider struct {
 	ready    atomic.Bool
 	oauth    oauth2.Config
 	verifier *oidc.IDTokenVerifier
+	// userInfo is nil when the provider has no userinfo endpoint
+	userInfo func(context.Context, oauth2.TokenSource) (*oidc.UserInfo, error)
 	failedAt time.Time
 	lastErr  error
 	retrying atomic.Bool
@@ -998,6 +1000,9 @@ func (p *oidcProvider) discover(ctx context.Context) error {
 		RedirectURL: p.publicURL + "/oidc/" + p.config.ID + "/callback",
 	}
 	p.verifier = provider.Verifier(&oidc.Config{ClientID: p.config.ClientID})
+	if provider.UserInfoEndpoint() != "" {
+		p.userInfo = provider.UserInfo
+	}
 	var logout struct {
 		EndSession string `json:"end_session_endpoint"`
 	}
@@ -1162,15 +1167,18 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 		refused("the identity token is not valid")
 		return
 	}
-	var claims struct {
-		Email         string          `json:"email"`
-		EmailVerified json.RawMessage `json:"email_verified"`
-		Username      string          `json:"preferred_username"`
-		SID           string          `json:"sid"`
-	}
 	var all map[string]any
-	if err := idToken.Claims(&claims); err != nil || idToken.Claims(&all) != nil {
+	if err := idToken.Claims(&all); err != nil {
 		refused("the identity token's claims cannot be read")
+		return
+	}
+	if err := s.addUserInfo(r.Context(), provider, token, idToken.Subject, all); err != nil {
+		refused(err.Error())
+		return
+	}
+	claims, err := readProfile(all)
+	if err != nil {
+		refused("the provider's claims cannot be read")
 		return
 	}
 	// an address the provider has not checked could be anyone's
@@ -1204,6 +1212,7 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 		user, err = s.store.CreateIdentityUser(r.Context(), idToken.Issuer, idToken.Subject, name, claims.Email)
 		if err == nil {
 			s.auditInfo(r.Context(), "account created", "user", user.Name, "provider", provider.config.ID, "address", s.clientIP(r))
+			s.takeDisplayName(r.Context(), user, claims.Name)
 		}
 	}
 	if err != nil {
@@ -1225,6 +1234,14 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.finish(w, r, request, user, provider.config.ID, claims.SID, "")
+}
+
+// takeDisplayName gives a new account the name the provider has for the person; later the person decides here.
+func (s *Server) takeDisplayName(ctx context.Context, user *store.User, name string) {
+	_, problem, err := s.setDisplayName(ctx, user, name)
+	if problem != "" || err != nil {
+		s.log.Warn("the provider's display name is not taken over", "user", user.Name, "problem", problem, "error", err)
+	}
 }
 
 // followClaims gives the account the role and quota the provider's claims say, when the provider is set up for it.
@@ -1316,7 +1333,8 @@ func allowed(p config.OIDCProvider, email string, claims map[string]any) string 
 	return ""
 }
 
-// claimHas tells whether a claim is the value, or a list that holds it.
+// claimHas tells whether a claim is the value, a list that holds it, or Zitadel's object of roles, which has the value
+// as the name of an object with the organizations that grant the role.
 func claimHas(claim any, value string) bool {
 	switch v := claim.(type) {
 	case string:
@@ -1329,6 +1347,9 @@ func claimHas(claim any, value string) bool {
 				return true
 			}
 		}
+	case map[string]any:
+		organizations, _ := v[value].(map[string]any)
+		return len(organizations) > 0
 	}
 	return false
 }

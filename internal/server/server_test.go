@@ -457,7 +457,9 @@ type issuer struct {
 	verified any
 	// more claims in the identity token
 	extra map[string]any
-	nonce string
+	// what the userinfo endpoint answers; the provider names no such endpoint while it is nil
+	userInfo func() (int, map[string]any)
+	nonce    string
 	// the PKCE challenge of the last sign-in
 	challenge         string
 	prompt, loginHint string
@@ -511,8 +513,20 @@ func newIssuer(t *testing.T) *issuer {
 	i := &issuer{key: key, subject: "sub-1", username: "grace", email: "grace@example.org", verified: true}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, 200, map[string]any{"issuer": i.server.URL, "authorization_endpoint": i.server.URL + "/auth", "token_endpoint": i.server.URL + "/token",
-			"jwks_uri": i.server.URL + "/keys", "id_token_signing_alg_values_supported": []string{"RS256"}, "end_session_endpoint": i.server.URL + "/logout"})
+		found := map[string]any{"issuer": i.server.URL, "authorization_endpoint": i.server.URL + "/auth", "token_endpoint": i.server.URL + "/token",
+			"jwks_uri": i.server.URL + "/keys", "id_token_signing_alg_values_supported": []string{"RS256"}, "end_session_endpoint": i.server.URL + "/logout"}
+		if i.userInfo != nil {
+			found["userinfo_endpoint"] = i.server.URL + "/userinfo"
+		}
+		writeJSON(w, 200, found)
+	})
+	mux.HandleFunc("/userinfo", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer at" {
+			writeJSON(w, 401, map[string]string{"error": "invalid_token"})
+			return
+		}
+		status, claims := i.userInfo()
+		writeJSON(w, status, claims)
 	})
 	mux.HandleFunc("/keys", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, 200, map[string]any{"keys": []map[string]string{{"kty": "RSA", "alg": "RS256", "use": "sig", "kid": "k1",

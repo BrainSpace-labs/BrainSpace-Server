@@ -120,12 +120,16 @@ auth:
   the sign-ins its `sid` names (or, with only `sub`, every sign-in of that identity) end.
 - `create_users: true` lets anyone who can sign in at the provider get an account here. For a public provider
   (Google, GitHub, …) add `allowed_domains` (the address the provider has verified must be in one of them) and/or
-  `required_claim` (the identity token must have the claim with the value, or a list holding it, like a group). Both
+  `required_claim` (the person must have the claim with the value, or a list holding it, like a group). Both
   apply to every sign-in through the provider, not just the first; someone who fails them sees a page that they may
   not use the server.
+- The server reads the claims from the identity token. What it needs and does not find there, it asks the provider's
+  userinfo endpoint for; a claim in the identity token always wins. When that fails and the missing claim decides about
+  access, the role or the quota, the sign-in fails; otherwise the person signs in without it.
 - With `create_users: true`, the first sign-in through a provider creates an account named after the provider's
   `preferred_username` (or the email's first part); a taken name gets a number. It keeps the email address only when
-  the provider says it is verified and no other account has it. An account is tied to the provider's issuer and
+  the provider says it is verified and no other account has it, and the provider's `name` as the display name, which
+  the person can change here and later sign-ins leave alone. An account is tied to the provider's issuer and
   subject, never to an email address.
 - On every later sign-in, an address the provider has verified replaces the account's address when it changed
   there, unless another account has it. The user name stays: others share decks with it. An address set with
@@ -173,7 +177,7 @@ the account sign in without its provider, so `session_days` and the provider's d
 
 #### Roles and quotas from the provider
 
-`admin_claim` makes everyone whose identity token has the claim with the value (or a list holding it) an
+`admin_claim` makes everyone who has the claim with the value (or a list holding it) an
 administrator, and everyone else who signs in through that provider a user. `quota_claim` names a claim holding the
 person's quota in megabytes, as a number or a numeric string, 0 for no limit; without the claim, or with a value
 that is no number, the account gets the server's `QUOTA_MB`. Both apply at every sign-in through the provider, and
@@ -196,6 +200,11 @@ Not tested with each provider; from their documentation. Register a confidential
 - **Entra ID**: `issuer: https://login.microsoftonline.com/<tenant id>/v2.0`. Entra does not send `email_verified`
   in every tenant: without it, accounts get no address, so use `required_claim` (e.g. a group's object id in `groups`)
   instead of `allowed_domains`.
+- **Zitadel**: `issuer: https://<host>`. Create a web application with the authentication method "Basic" or "Post". The
+  email address and the name come from the userinfo endpoint, so "User Info inside ID Token" can stay off. For roles,
+  switch on "Assert Roles on Authentication" in the project and name the role's key, for example
+  `required_claim: { name: "urn:zitadel:iam:org:project:roles", value: brainspace }`. It counts whichever organization
+  grants the role; `urn:zitadel:iam:org:project:<project id>:roles` names one project.
 - **Google**: `issuer: https://accounts.google.com`. Google refuses to sign in inside an app window: "Sign in with
   the browser" in the app works. Anyone has a Google account, so with `create_users: true` set `allowed_domains`.
 

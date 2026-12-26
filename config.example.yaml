@@ -11,7 +11,7 @@ auth:
     # approval: anyone, but an administrator approves each new account on <PUBLIC_URL>/admin first.
     registration: false
 
-  # Signing in through OpenID Connect providers (Keycloak, Authentik, Authelia, Entra ID, Google, …).
+  # Signing in through OpenID Connect providers (Zitadel, Keycloak, Authentik, Authelia, Entra ID, Google, …).
   oidc:
     enabled: false
     providers:
@@ -27,7 +27,7 @@ auth:
         create_users: false
         # Only people with an address the provider has verified in one of these domains may sign in (optional).
         # allowed_domains: [example.org]
-        # Only people whose identity token has this claim with this value, or a list that holds it (optional).
+        # Only people who have this claim with this value, or a list that holds it (optional).
         # required_claim: { name: groups, value: brainspace }
         # Sign in at the provider again after this many days, so its decisions (someone removed, a lost group) apply
         # by then at the latest (optional; SESSION_MAX_DAYS in .env applies to every sign-in).
@@ -35,7 +35,7 @@ auth:
         # Sent to the provider as prompt. The default, select_account, lets a person with several accounts there pick
         # one; "login" asks for the password each time; "" sends none ("none" is refused).
         # prompt: select_account
-        # People whose identity token has this claim with this value, or a list that holds it, are administrators;
+        # People who have this claim with this value, or a list that holds it, are administrators;
         # everyone else signing in through this provider is a user. Applied at every sign-in (optional).
         # admin_claim: { name: groups, value: brainspace-admins }
         # A claim with the person's quota in megabytes (0 for no limit), applied at every sign-in; without it in the
