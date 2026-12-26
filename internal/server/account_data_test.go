@@ -555,6 +555,39 @@ func TestAnImageTheDatabaseListsAgainKeepsItsFile(t *testing.T) {
 	}
 }
 
+func TestAFailedSweepDoesNotStartTheWaitAgain(t *testing.T) {
+	for name, database := range databases(t) {
+		t.Run(name, func(t *testing.T) {
+			f := start(t, database, nil)
+			f.addUser("ada", "correct horse battery")
+			ada := f.signIn("ada", "correct horse battery")
+			ada.expect(204, "PUT", "/docs/"+deck+"/media/"+image, []byte("image bytes"))
+			doc, err := f.store.Doc(t.Context(), f.userID("ada"), deck)
+			if err != nil {
+				t.Fatal(err)
+			}
+			unlisted := f.srv.mediaPath(doc, strings.Repeat("cd", 32))
+			if err := os.WriteFile(unlisted, []byte("left"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			f.removeUnlistedImages()
+			f.passUnlistedGrace()
+			unreachable, cancel := context.WithCancel(t.Context())
+			cancel()
+			if err := f.srv.removeUnlistedImages(unreachable); err == nil {
+				t.Fatal("a sweep without the database does not fail")
+			}
+			f.removeUnlistedImages()
+			if _, err := os.Stat(unlisted); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("the file: %v", err)
+			}
+			if len(f.srv.unlistedSince) != 0 {
+				t.Fatalf("still noted as unlisted: %v", f.srv.unlistedSince)
+			}
+		})
+	}
+}
+
 func (f *fixture) removeUnlistedImages() {
 	f.t.Helper()
 	if err := f.srv.removeUnlistedImages(f.t.Context()); err != nil {

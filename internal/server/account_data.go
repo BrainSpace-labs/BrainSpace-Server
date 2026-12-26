@@ -474,7 +474,7 @@ func (s *Server) RemoveLeftImages(ctx context.Context) {
 			s.log.Error("deleted images are left on the disk; trying again in an hour", "err", err)
 		}
 		if err := s.removeUnlistedImages(ctx); err != nil && ctx.Err() == nil {
-			s.log.Error("images no document lists are left on the disk; trying again in an hour", "err", err)
+			s.log.Error("removing the images no document lists failed; trying again in an hour", "err", err)
 		}
 		select {
 		case <-ctx.Done():

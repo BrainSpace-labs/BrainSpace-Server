@@ -518,7 +518,8 @@ const unlistedGrace = 24 * time.Hour
 var temporaryPattern = regexp.MustCompile(`^[0-9a-f]{32,128}\.tmp-[0-9]+$`)
 
 // removeUnlistedImages removes the image files of existing documents that the database has not listed for
-// unlistedGrace, such as one of an upload the server stopped in the middle of, and the temporary files of old uploads. The folders of deleted documents are left to RemoveLeftImages, which is the only caller.
+// unlistedGrace, such as one of an upload the server stopped in the middle of, and the temporary files of old uploads.
+// The folders of deleted documents are left to RemoveLeftImages, which is the only caller.
 func (s *Server) removeUnlistedImages(ctx context.Context) error {
 	folders, err := os.ReadDir(filepath.Join(s.cfg.DataDir, "media"))
 	if err != nil {
@@ -531,25 +532,38 @@ func (s *Server) removeUnlistedImages(ctx context.Context) error {
 		if err != nil || !folder.IsDir() {
 			continue
 		}
-		errs = append(errs, s.removeUnlistedOf(ctx, &store.Doc{PK: pk}, since))
+		doc := &store.Doc{PK: pk}
+		files, listed, err := s.imageFiles(ctx, doc)
+		if err != nil {
+			// a short failure does not start the wait of the files again
+			for path, first := range s.unlistedSince {
+				if filepath.Dir(path) == mediaDir(s.cfg.DataDir, pk) {
+					since[path] = first
+				}
+			}
+			errs = append(errs, err)
+			continue
+		}
+		errs = append(errs, s.removeUnlistedOf(ctx, doc, files, listed, since))
 	}
 	s.unlistedSince = since
 	return errors.Join(errs...)
 }
 
-// removeUnlistedOf handles one document's folder and notes in since the files it leaves for later.
-func (s *Server) removeUnlistedOf(ctx context.Context, doc *store.Doc, since map[string]time.Time) error {
+// imageFiles returns the files in the folder of an existing document and the images the database lists for it.
+func (s *Server) imageFiles(ctx context.Context, doc *store.Doc) ([]os.DirEntry, map[string]bool, error) {
 	if exists, err := s.store.DocExists(ctx, doc.PK); err != nil || !exists {
-		return err
+		return nil, nil, err
 	}
 	files, err := os.ReadDir(mediaDir(s.cfg.DataDir, doc.PK))
 	if err != nil {
-		return ignoreGone(err)
+		return nil, nil, ignoreGone(err)
 	}
 	listed, err := s.store.MediaIDs(ctx, doc)
-	if err != nil {
-		return err
-	}
+	return files, listed, err
+}
+
+func (s *Server) removeUnlistedOf(ctx context.Context, doc *store.Doc, files []os.DirEntry, listed map[string]bool, since map[string]time.Time) error {
 	var errs []error
 	for _, file := range files {
 		name, path := file.Name(), s.mediaPath(doc, file.Name())
@@ -560,12 +574,14 @@ func (s *Server) removeUnlistedOf(ctx context.Context, doc *store.Doc, since map
 			if !seen {
 				first = time.Now()
 			}
-			since[path] = first
-			if time.Since(first) >= unlistedGrace {
-				errs = append(errs, s.removeUnlisted(ctx, doc, name))
+			if time.Since(first) < unlistedGrace {
+				since[path] = first
+			} else if err := s.removeUnlisted(ctx, doc, name); err != nil {
+				since[path] = first
+				errs = append(errs, err)
 			}
-		case temporaryPattern.MatchString(name) && isOlder(file, staleUpload+bodyTimeoutFor(s.cfg.MaxUploadBytes)):
-			errs = append(errs, ignoreGone(os.Remove(path)))
+		case temporaryPattern.MatchString(name):
+			errs = append(errs, ignoreGone(removeOlder(file, path, staleUpload+bodyTimeoutFor(s.cfg.MaxUploadBytes))))
 		}
 	}
 	return errors.Join(errs...)
@@ -582,9 +598,12 @@ func (s *Server) removeUnlisted(ctx context.Context, doc *store.Doc, id string) 
 	return ignoreGone(os.Remove(path))
 }
 
-func isOlder(file os.DirEntry, age time.Duration) bool {
+func removeOlder(file os.DirEntry, path string, age time.Duration) error {
 	info, err := file.Info()
-	return err == nil && time.Since(info.ModTime()) > age
+	if err != nil || time.Since(info.ModTime()) <= age {
+		return err
+	}
+	return os.Remove(path)
 }
 
 func ignoreGone(err error) error {
