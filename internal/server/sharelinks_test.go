@@ -666,6 +666,9 @@ func TestTheJoinPage(t *testing.T) {
 	if strings.Count(page, "<script") != 1 || !strings.Contains(page, `<script src="/assets/join.js`) || strings.Contains(page, "<form") || !strings.Contains(page, p.f.cfg.PublicURL) || !strings.Contains(page, "Ask whoever runs this server for an account") {
 		t.Fatalf("the page:\n%s", page)
 	}
+	if opened, closed := strings.Count(page, "<div"), strings.Count(page, "</div>"); opened != closed {
+		t.Fatalf("%d <div> and %d </div>", opened, closed)
+	}
 	if res, script := get(p.f, "/assets/join.js"); res.StatusCode != 200 || res.Header.Get("Content-Type") != "text/javascript; charset=utf-8" || !strings.Contains(script, "brainspace://join?link=") {
 		t.Fatalf("the script: %d %v", res.StatusCode, res.Header)
 	}
