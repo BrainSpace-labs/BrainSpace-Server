@@ -29,7 +29,7 @@ var _ = must(pages.Parse(`
 the apps and here. {{if .DeletionWait}}Once the password is right, the account is signed out everywhere and deleted
 for good after {{.DeletionWait}}; until then, sign in on this page again to keep it.{{else}}The account is deleted as
 soon as the password is right.{{end}} Wrong passwords are counted as at sign-in, with a wait after too many.</p>
-{{if .Shared}}<div {{alert "destructive"}}><div {{alertDescription}}><p>These decks of yours are shared with others and are deleted for
+{{if .Shared}}<div {{alert "destructive"}}><div {{alertDescription}}><p>These decks and spaces of yours are shared with others and are deleted for
 them too:</p><ul>{{range .Shared}}<li>{{.}}</li>{{end}}</ul><p>To keep one for them, hand it over to a member with
 write first.</p></div></div>{{end}}
 <form method="post" action="/account/delete" class="form-grid">
@@ -87,6 +87,7 @@ type exportDoc struct {
 	Updates []exportUpdate `json:"updates"`
 	Keys    []exportKey    `json:"keys"`
 	Media   []exportMedia  `json:"media"`
+	Links   []exportLink   `json:"links,omitempty"`
 }
 
 type exportUpdate struct {
@@ -101,6 +102,11 @@ type exportKey struct {
 
 type exportMedia struct {
 	ID   string `json:"id"`
+	File string `json:"file"`
+}
+
+type exportLink struct {
+	wireLink
 	File string `json:"file"`
 }
 
@@ -184,6 +190,13 @@ func (s *Server) exportArchive(user *store.User, data *store.AccountData) ([]byt
 				return nil, err
 			}
 			manifest.Media = append(manifest.Media, exportMedia{ID: id, File: file})
+		}
+		for _, l := range doc.Links {
+			file := "links/" + l.ID
+			if err := writeBytes(dir+file, l.Data); err != nil {
+				return nil, err
+			}
+			manifest.Links = append(manifest.Links, exportLink{wireLink: wireLinkOf(l), File: file})
 		}
 		if err := writeJSON(dir+"doc.json", manifest); err != nil {
 			return nil, err
@@ -449,14 +462,16 @@ func (s *Server) deleted(ctx context.Context, user *store.User, docs []store.Del
 	return nil
 }
 
-// RemoveLeftImages tries to remove the image folders of deleted documents and the image files no document lists that
-// are left on the disk, now and then every hour, until ctx ends. What is still left is logged as an error each time.
+// RemoveLeftImages tries to remove the image folders of deleted documents, the files of deleted images and the image
+// files no document lists that are left on the disk, now and then every hour, until ctx ends. What is still left is
+// logged as an error each time.
 func (s *Server) RemoveLeftImages(ctx context.Context) {
 	ticker := time.NewTicker(time.Hour)
 	defer ticker.Stop()
 	for {
-		if err := RemoveLeftImages(ctx, s.store, s.cfg.DataDir); err != nil && ctx.Err() == nil {
-			s.log.Error("images of deleted documents are left on the disk; trying again in an hour", "err", err)
+		err := errors.Join(RemoveLeftImages(ctx, s.store, s.cfg.DataDir), s.removeLeftImageFiles(ctx))
+		if err != nil && ctx.Err() == nil {
+			s.log.Error("deleted images are left on the disk; trying again in an hour", "err", err)
 		}
 		if err := s.removeUnlistedImages(ctx); err != nil && ctx.Err() == nil {
 			s.log.Error("images no document lists are left on the disk; trying again in an hour", "err", err)

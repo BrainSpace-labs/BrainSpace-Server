@@ -28,6 +28,9 @@ var ErrNotFound = errors.New("not found")
 // ErrConflict is returned when something exists already.
 var ErrConflict = errors.New("exists already")
 
+// ErrNotOwner is returned when the document has another owner by now.
+var ErrNotOwner = errors.New("not the owner")
+
 // ErrEmailTaken is returned when another account has the email address.
 var ErrEmailTaken = fmt.Errorf("%w: another account has this email address", ErrConflict)
 
@@ -392,6 +395,51 @@ UPDATE users SET last_sign_in_at = COALESCE((SELECT MAX(s.created_at) FROM sessi
 -- the deck's name, wrapped by the inviting app for the invited user's public key: handed out with the invitation,
 -- unreadable for the server
 ALTER TABLE doc_invitations ADD COLUMN deck_name {{blob}};
+`, `
+-- a link that makes whoever has its secret a member. The server never gets the secret: proof_hash is the SHA-256 of
+-- a value derived from it, data the document's keys sealed with another one
+CREATE TABLE doc_links (
+  id         TEXT PRIMARY KEY,
+  doc_pk     BIGINT NOT NULL REFERENCES docs (pk) ON DELETE CASCADE,
+  role       TEXT NOT NULL,   -- write, read
+  proof_hash TEXT NOT NULL,
+  data       {{blob}} NOT NULL,
+  created_at BIGINT NOT NULL,
+  expires_at BIGINT,          -- NULL: never
+  uses_left  BIGINT           -- NULL: any number
+);
+CREATE INDEX doc_links_doc ON doc_links (doc_pk);
+`, `
+-- what an app stores with a member so that the owner's app can tell they were let in. The server cannot check it
+ALTER TABLE doc_members ADD COLUMN proof TEXT NOT NULL DEFAULT '';
+ALTER TABLE doc_invitations ADD COLUMN proof TEXT NOT NULL DEFAULT '';
+`, `
+-- the sealed data of a link counts for the owner's storage
+UPDATE docs SET bytes = bytes + (SELECT COALESCE(SUM(length(data)), 0) FROM doc_links WHERE doc_pk = docs.pk)
+  WHERE pk IN (SELECT doc_pk FROM doc_links);
+`, `
+-- the ids of links that are gone: someone who knew one must not offer another document under it.
+CREATE TABLE ended_links (
+  id TEXT PRIMARY KEY
+);
+
+-- the shared spaces an account no longer has: a device that was offline must not create one again with a late upload.
+CREATE TABLE ended_spaces (
+  user_id BIGINT NOT NULL,
+  doc_id TEXT NOT NULL,
+  PRIMARY KEY (user_id, doc_id)
+);
+`, `
+-- the file of a deleted image, until it is removed from the disk. A deleted document takes its notes along: its
+-- whole folder is noted in media_cleanup.
+CREATE TABLE media_file_cleanup (
+  doc_pk     BIGINT NOT NULL REFERENCES docs (pk) ON DELETE CASCADE,
+  media_id   TEXT NOT NULL,
+  deleted_at BIGINT NOT NULL,
+  attempts   INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (doc_pk, media_id)
+);
 `}
 
 func (s *Store) migrate(ctx context.Context) error {
@@ -899,7 +947,7 @@ func (s *Store) SetDisabled(ctx context.Context, id int64, disabled bool) error 
 	})
 }
 
-// DeletedDoc is a document that went with its owner's account: PK locates its images on disk, Members and Invited
+// DeletedDoc is a document its owner deleted, alone or with the account: PK locates its images on disk, Members and Invited
 // are the other accounts that had it or an invitation to it, whose apps are told it is gone.
 type DeletedDoc struct {
 	PK               int64
@@ -972,6 +1020,12 @@ func (s *Store) deleteUser(ctx context.Context, id int64, condition string, args
 			SELECT d.pk, u.name, ? FROM docs d JOIN users u ON u.id = d.owner_id WHERE d.owner_id = ?`, now(), id); err != nil {
 			return err
 		}
+		if err := s.endDocs(ctx, tx, `doc_pk IN (SELECT pk FROM docs WHERE owner_id = ?)`, id); err != nil {
+			return err
+		}
+		if _, err := s.exec(ctx, tx, `DELETE FROM ended_spaces WHERE user_id = ?`, id); err != nil {
+			return err
+		}
 		n, err := s.exec(ctx, tx, `DELETE FROM users WHERE id = ?`+condition, append([]any{id}, args...)...)
 		if err == nil && n == 0 {
 			return ErrNotFound
@@ -982,6 +1036,74 @@ func (s *Store) deleteUser(ctx context.Context, id int64, condition string, args
 		return nil, err
 	}
 	return docs, nil
+}
+
+// DeleteDoc deletes a document of the user with its updates, keys, links, invitations and memberships, for every
+// member, and returns it; the caller removes its images. ErrNotFound when the user does not own it any more.
+func (s *Store) DeleteDoc(ctx context.Context, doc *Doc, ownerID int64) (*DeletedDoc, error) {
+	deleted := &DeletedDoc{PK: doc.PK, ID: doc.ID}
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		if err := s.lockDocToDelete(ctx, tx, doc.PK); err != nil {
+			return err
+		}
+		var err error
+		if deleted.Members, err = s.userIDs(ctx, tx, `SELECT user_id FROM doc_members WHERE doc_pk = ? AND user_id <> ? ORDER BY user_id`, doc.PK, ownerID); err != nil {
+			return err
+		}
+		if deleted.Invited, err = s.userIDs(ctx, tx, `SELECT user_id FROM doc_invitations WHERE doc_pk = ? AND user_id <> ? ORDER BY user_id`, doc.PK, ownerID); err != nil {
+			return err
+		}
+		if _, err := s.exec(ctx, tx, `INSERT INTO media_cleanup (doc_pk, owner, deleted_at)
+			SELECT d.pk, u.name, ? FROM docs d JOIN users u ON u.id = d.owner_id WHERE d.pk = ? AND d.owner_id = ?`, now(), doc.PK, ownerID); err != nil {
+			return err
+		}
+		if err := s.endDocs(ctx, tx, `doc_pk = ?`, doc.PK); err != nil {
+			return err
+		}
+		n, err := s.exec(ctx, tx, `DELETE FROM docs WHERE pk = ? AND owner_id = ?`, doc.PK, ownerID)
+		if err == nil && n == 0 {
+			return ErrNotFound
+		}
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return deleted, nil
+}
+
+// endDocs notes, before documents are deleted, the ids of their links and that their members no longer have them. The
+// condition is on doc_pk.
+func (s *Store) endDocs(ctx context.Context, tx *sql.Tx, condition string, args ...any) error {
+	if err := s.endLinks(ctx, tx, condition, args...); err != nil {
+		return err
+	}
+	return s.endSpaces(ctx, tx, condition, args...)
+}
+
+// endSpaces notes for the matching members that they no longer have the shared space. A deck is not noted: who loses
+// one keeps their copy and may store it as their own under the same id.
+func (s *Store) endSpaces(ctx context.Context, tx *sql.Tx, condition string, args ...any) error {
+	_, err := s.exec(ctx, tx, `INSERT INTO ended_spaces (user_id, doc_id)
+		SELECT user_id, doc_id FROM doc_members WHERE doc_id LIKE 's-%' AND `+condition+` ON CONFLICT DO NOTHING`, args...)
+	return err
+}
+
+func (s *Store) userIDs(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]int64, error) {
+	rows, err := tx.QueryContext(ctx, s.q(query), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 // MediaCleanup is the image folder of a deleted document that is not removed from the disk yet.
@@ -1022,6 +1144,47 @@ func (s *Store) MediaCleaned(ctx context.Context, docPK int64) error {
 // MediaCleanupFailed notes why the document's image folder could not be removed this time.
 func (s *Store) MediaCleanupFailed(ctx context.Context, docPK int64, problem string) error {
 	_, err := s.exec(ctx, s.db, `UPDATE media_cleanup SET attempts = attempts + 1, last_error = ? WHERE doc_pk = ?`, problem, docPK)
+	return err
+}
+
+// MediaFileCleanup is the file of a deleted image that is not removed from the disk yet.
+type MediaFileCleanup struct {
+	DocPK     int64
+	MediaID   string
+	DeletedAt time.Time
+	Attempts  int
+	LastError string
+}
+
+// MediaFileCleanups lists the files of deleted images that are still to be removed, the oldest first.
+func (s *Store) MediaFileCleanups(ctx context.Context) ([]MediaFileCleanup, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT doc_pk, media_id, deleted_at, attempts, last_error FROM media_file_cleanup ORDER BY deleted_at, doc_pk, media_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []MediaFileCleanup
+	for rows.Next() {
+		var c MediaFileCleanup
+		var at int64
+		if err := rows.Scan(&c.DocPK, &c.MediaID, &at, &c.Attempts, &c.LastError); err != nil {
+			return nil, err
+		}
+		c.DeletedAt = time.UnixMilli(at)
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// MediaFileCleaned notes that nothing is left to remove for the image.
+func (s *Store) MediaFileCleaned(ctx context.Context, docPK int64, id string) error {
+	_, err := s.exec(ctx, s.db, `DELETE FROM media_file_cleanup WHERE doc_pk = ? AND media_id = ?`, docPK, id)
+	return err
+}
+
+// MediaFileCleanupFailed notes why the image's file could not be removed this time.
+func (s *Store) MediaFileCleanupFailed(ctx context.Context, docPK int64, id, problem string) error {
+	_, err := s.exec(ctx, s.db, `UPDATE media_file_cleanup SET attempts = attempts + 1, last_error = ? WHERE doc_pk = ? AND media_id = ?`, problem, docPK, id)
 	return err
 }
 
@@ -1809,10 +1972,16 @@ func (s *Store) Docs(ctx context.Context, userID int64) ([]*Doc, error) {
 	return out, rows.Err()
 }
 
-// EnsureDoc returns the user's document of that id, creating it as theirs when they have none.
+// EnsureDoc returns the user's document of that id, creating it as theirs when they have none; ErrNotFound for a shared
+// space that was deleted or that they are no longer a member of.
 func (s *Store) EnsureDoc(ctx context.Context, userID int64, id string) (*Doc, error) {
 	if d, err := s.Doc(ctx, userID, id); !errors.Is(err, ErrNotFound) {
 		return d, err
+	}
+	if ended, err := s.exists(ctx, s.db, `SELECT 1 FROM ended_spaces WHERE user_id = ? AND doc_id = ?`, userID, id); err != nil {
+		return nil, err
+	} else if ended {
+		return nil, ErrNotFound
 	}
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		var pk int64
@@ -1925,7 +2094,7 @@ func (s *Store) AddUpdate(ctx context.Context, doc *Doc, data []byte, defaultQuo
 			return err
 		}
 		if err := s.row(ctx, tx, `UPDATE docs SET last_seq = last_seq + 1, bytes = bytes + ? WHERE pk = ? RETURNING last_seq`, len(data), doc.PK).Scan(&seq); err != nil {
-			return err
+			return notFound(err)
 		}
 		_, err := s.exec(ctx, tx, `INSERT INTO doc_updates (doc_pk, seq, data, created_at) VALUES (?, ?, ?, ?)`, doc.PK, seq, data, now())
 		return err
@@ -2004,6 +2173,9 @@ func (s *Store) Snapshot(ctx context.Context, doc *Doc, upto int64, data []byte,
 		if err := s.lockOwner(ctx, tx, doc); err != nil {
 			return err
 		}
+		if err := s.lockDoc(ctx, tx, doc.PK); err != nil {
+			return err
+		}
 		freed, n, err := s.deleteUpdates(ctx, tx, doc, upto)
 		if err != nil {
 			return err
@@ -2027,6 +2199,9 @@ func (s *Store) Snapshot(ctx context.Context, doc *Doc, upto int64, data []byte,
 // DeleteUpdate removes one update; its bytes leave the owner's usage. ErrSnapshot when the number is a snapshot's.
 func (s *Store) DeleteUpdate(ctx context.Context, doc *Doc, seq int64) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
+		if err := s.lockDoc(ctx, tx, doc.PK); err != nil {
+			return err
+		}
 		var snapshot bool
 		if err := s.row(ctx, tx, `SELECT snapshot <> 0 FROM doc_updates WHERE doc_pk = ? AND seq = ?`, doc.PK, seq).Scan(&snapshot); err != nil {
 			return notFound(err)
@@ -2063,12 +2238,19 @@ func (s *Store) MediaIDs(ctx context.Context, doc *Doc) (map[string]bool, error)
 	return out, rows.Err()
 }
 
+func (s *Store) HasMedia(ctx context.Context, docPK int64, id string) (bool, error) {
+	return s.exists(ctx, s.db, `SELECT 1 FROM media WHERE doc_pk = ? AND id = ?`, docPK, id)
+}
+
 // AddMedia notes an image that was stored; false when it was there already, ErrQuota when it does not fit into the
 // owner's quota.
 func (s *Store) AddMedia(ctx context.Context, doc *Doc, id string, size, defaultQuota int64) (bool, error) {
 	added := false
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		if err := s.lockOwner(ctx, tx, doc); err != nil {
+			return err
+		}
+		if err := s.lockDoc(ctx, tx, doc.PK); err != nil {
 			return err
 		}
 		var n int
@@ -2082,10 +2264,47 @@ func (s *Store) AddMedia(ctx context.Context, doc *Doc, id string, size, default
 		if _, err := s.exec(ctx, tx, `INSERT INTO media (doc_pk, id, bytes) VALUES (?, ?, ?)`, doc.PK, id, size); err != nil {
 			return err
 		}
+		// the file a delete left behind is this image's now
+		if _, err := s.exec(ctx, tx, `DELETE FROM media_file_cleanup WHERE doc_pk = ? AND media_id = ?`, doc.PK, id); err != nil {
+			return err
+		}
 		_, err := s.exec(ctx, tx, `UPDATE docs SET bytes = bytes + ? WHERE pk = ?`, size, doc.PK)
 		return err
 	})
 	return added, err
+}
+
+// DeleteMedia removes an image's note and frees its bytes in the owner's usage; one that is not there is no error.
+// Its file stays listed in MediaFileCleanups until MediaFileCleaned.
+// ErrNotOwner when the document was transferred since doc was read.
+func (s *Store) DeleteMedia(ctx context.Context, doc *Doc, id string) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		if err := s.lockDoc(ctx, tx, doc.PK); err != nil {
+			return err
+		}
+		var owner int64
+		if err := s.row(ctx, tx, `SELECT owner_id FROM docs WHERE pk = ?`, doc.PK).Scan(&owner); err != nil {
+			return notFound(err)
+		}
+		if owner != doc.OwnerID {
+			return ErrNotOwner
+		}
+		_, err := s.exec(ctx, tx, `INSERT INTO media_file_cleanup (doc_pk, media_id, deleted_at) VALUES (?, ?, ?)
+			ON CONFLICT (doc_pk, media_id) DO NOTHING`, doc.PK, id, now())
+		if err != nil {
+			return err
+		}
+		var size int64
+		err = s.row(ctx, tx, `DELETE FROM media WHERE doc_pk = ? AND id = ? RETURNING bytes`, doc.PK, id).Scan(&size)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		_, err = s.exec(ctx, tx, `UPDATE docs SET bytes = bytes - ? WHERE pk = ?`, size, doc.PK)
+		return err
+	})
 }
 
 // --- keys and sharing ---
@@ -2127,9 +2346,24 @@ func (s *Store) putDocKey(ctx context.Context, db queryer, docPK, userID int64, 
 	return err
 }
 
-// PutDocKeys stores copies of a document's keys, each wrapped for a member, by user id.
+// PutDocKeys stores copies of a document's keys, each wrapped for a member, by user id. The document's links hold the
+// keys of the time they were made, so a key that is new to the owner ends them.
 func (s *Store) PutDocKeys(ctx context.Context, doc *Doc, keyID string, wrapped map[int64][]byte) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
+		if err := s.lockDoc(ctx, tx, doc.PK); err != nil {
+			return err
+		}
+		if _, own := wrapped[doc.OwnerID]; own {
+			known, err := s.exists(ctx, tx, `SELECT 1 FROM doc_keys WHERE doc_pk = ? AND user_id = ? AND key_id = ?`, doc.PK, doc.OwnerID, keyID)
+			if err != nil {
+				return err
+			}
+			if !known {
+				if _, err := s.deleteLinks(ctx, tx, doc.PK, `TRUE`); err != nil {
+					return err
+				}
+			}
+		}
 		at := now()
 		for userID, data := range wrapped {
 			var member int
@@ -2152,11 +2386,13 @@ type Member struct {
 	UserID int64
 	Name   string
 	Role   string
+	// Proof is what an app stored with the member, empty for none; see SetMemberProof.
+	Proof string
 }
 
 // Members lists who has the document.
 func (s *Store) Members(ctx context.Context, doc *Doc) ([]Member, error) {
-	rows, err := s.db.QueryContext(ctx, s.q(`SELECT u.id, u.name, m.role FROM doc_members m JOIN users u ON u.id = m.user_id WHERE m.doc_pk = ? ORDER BY m.role = 'owner' DESC, u.name`), doc.PK)
+	rows, err := s.db.QueryContext(ctx, s.q(`SELECT u.id, u.name, m.role, m.proof FROM doc_members m JOIN users u ON u.id = m.user_id WHERE m.doc_pk = ? ORDER BY m.role = 'owner' DESC, u.name`), doc.PK)
 	if err != nil {
 		return nil, err
 	}
@@ -2164,7 +2400,7 @@ func (s *Store) Members(ctx context.Context, doc *Doc) ([]Member, error) {
 	out := []Member{}
 	for rows.Next() {
 		var m Member
-		if err := rows.Scan(&m.UserID, &m.Name, &m.Role); err != nil {
+		if err := rows.Scan(&m.UserID, &m.Name, &m.Role, &m.Proof); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
@@ -2177,6 +2413,9 @@ func (s *Store) Members(ctx context.Context, doc *Doc) ([]Member, error) {
 func (s *Store) Share(ctx context.Context, doc *Doc, userID int64, role string, keys []DocKey) (added bool, err error) {
 	err = s.tx(ctx, func(tx *sql.Tx) error {
 		added = false
+		if err := s.lockDoc(ctx, tx, doc.PK); err != nil {
+			return err
+		}
 		var other int64
 		err := s.row(ctx, tx, `SELECT doc_pk FROM doc_members WHERE user_id = ? AND doc_id = ?`, userID, doc.ID).Scan(&other)
 		switch {
@@ -2190,7 +2429,7 @@ func (s *Store) Share(ctx context.Context, doc *Doc, userID int64, role string, 
 		case other != doc.PK:
 			return ErrConflict
 		default:
-			if _, err := s.exec(ctx, tx, `UPDATE doc_members SET role = ? WHERE doc_pk = ? AND user_id = ? AND role <> 'owner'`, role, doc.PK, userID); err != nil {
+			if _, err := s.changeRole(ctx, tx, doc.PK, userID, role); err != nil {
 				return err
 			}
 		}
@@ -2212,6 +2451,32 @@ func (s *Store) putDocKeys(ctx context.Context, tx queryer, docPK, userID int64,
 	return nil
 }
 
+// SetMemberProof stores the proof of a member or of someone invited, in place of the one before. An app makes it
+// from a key of the document, which the server does not have. ErrNotFound when the user is neither.
+func (s *Store) SetMemberProof(ctx context.Context, doc *Doc, userID int64, proof string) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		if err := s.lockDoc(ctx, tx, doc.PK); err != nil {
+			return err
+		}
+		members, err := s.exec(ctx, tx, `UPDATE doc_members SET proof = ? WHERE doc_pk = ? AND user_id = ?`, proof, doc.PK, userID)
+		if err != nil {
+			return err
+		}
+		invited, err := s.exec(ctx, tx, `UPDATE doc_invitations SET proof = ? WHERE doc_pk = ? AND user_id = ?`, proof, doc.PK, userID)
+		if err == nil && members+invited == 0 {
+			return ErrNotFound
+		}
+		return err
+	})
+}
+
+// Shares tells whether the user already knows the other through a document: one both are members of, or one of the
+// user's own that the other is invited to.
+func (s *Store) Shares(ctx context.Context, userID, otherID int64) (bool, error) {
+	return s.exists(ctx, s.db, `SELECT 1 FROM doc_members m JOIN doc_members o ON o.doc_pk = m.doc_pk WHERE m.user_id = ? AND o.user_id = ?
+		UNION ALL SELECT 1 FROM doc_invitations i JOIN docs d ON d.pk = i.doc_pk WHERE d.owner_id = ? AND i.user_id = ? LIMIT 1`, userID, otherID, userID, otherID)
+}
+
 // IsMember tells whether the user is a member of the document, its owner included.
 func (s *Store) IsMember(ctx context.Context, doc *Doc, userID int64) (bool, error) {
 	var n int
@@ -2225,6 +2490,9 @@ func (s *Store) IsMember(ctx context.Context, doc *Doc, userID int64) (bool, err
 // ErrConflict when the user has another document of that id, as for Share.
 func (s *Store) Invite(ctx context.Context, doc *Doc, userID int64, role string, keys []DocKey, deckName []byte) (invited bool, err error) {
 	err = s.tx(ctx, func(tx *sql.Tx) error {
+		if err := s.lockDoc(ctx, tx, doc.PK); err != nil {
+			return err
+		}
 		var taken int
 		if err := s.row(ctx, tx, `SELECT COUNT(*) FROM doc_members WHERE user_id = ? AND doc_id = ? AND doc_pk <> ?`, userID, doc.ID, doc.PK).Scan(&taken); err != nil {
 			return err
@@ -2232,11 +2500,11 @@ func (s *Store) Invite(ctx context.Context, doc *Doc, userID int64, role string,
 		if taken > 0 {
 			return ErrConflict
 		}
-		member, err := s.exec(ctx, tx, `UPDATE doc_members SET role = ? WHERE doc_pk = ? AND user_id = ? AND role <> 'owner'`, role, doc.PK, userID)
+		member, err := s.changeRole(ctx, tx, doc.PK, userID, role)
 		if err != nil {
 			return err
 		}
-		if member > 0 {
+		if member {
 			// sharing again takes back an open invitation, also one to take over the document
 			if _, err := s.exec(ctx, tx, `DELETE FROM doc_invitations WHERE doc_pk = ? AND user_id = ?`, doc.PK, userID); err != nil {
 				return err
@@ -2307,6 +2575,9 @@ func (s *Store) Invitation(ctx context.Context, userID int64, owner, docID strin
 // a member, ErrConflict when their role is not write.
 func (s *Store) OfferOwner(ctx context.Context, doc *Doc, userID int64, deckName []byte) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
+		if err := s.lockDoc(ctx, tx, doc.PK); err != nil {
+			return err
+		}
 		var role string
 		err := s.row(ctx, tx, `SELECT role FROM doc_members WHERE doc_pk = ? AND user_id = ?`, doc.PK, userID).Scan(&role)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -2329,6 +2600,9 @@ func (s *Store) OfferOwner(ctx context.Context, doc *Doc, userID int64, deckName
 // document of that id already, ErrQuota when it does not fit into the new owner's storage.
 func (s *Store) Accept(ctx context.Context, i *Invitation, userID int64, defaultQuota int64) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
+		if err := s.lockDoc(ctx, tx, i.DocPK); err != nil {
+			return err
+		}
 		var taken int
 		query := `SELECT COUNT(*) FROM doc_members WHERE user_id = ? AND doc_id = ?`
 		args := []any{userID, i.DocID}
@@ -2343,23 +2617,20 @@ func (s *Store) Accept(ctx context.Context, i *Invitation, userID int64, default
 		if taken > 0 {
 			return ErrConflict
 		}
-		n, err := s.exec(ctx, tx, `DELETE FROM doc_invitations WHERE doc_pk = ? AND user_id = ?`, i.DocPK, userID)
-		if err != nil {
-			return err
-		}
-		if n == 0 {
-			return ErrNotFound
+		var proof string
+		if err := s.row(ctx, tx, `DELETE FROM doc_invitations WHERE doc_pk = ? AND user_id = ? RETURNING proof`, i.DocPK, userID).Scan(&proof); err != nil {
+			return notFound(err)
 		}
 		if i.Role == "owner" {
 			return s.transferOwner(ctx, tx, i, userID, defaultQuota)
 		}
-		_, err = s.exec(ctx, tx, `INSERT INTO doc_members (doc_pk, user_id, doc_id, role) VALUES (?, ?, ?, ?)`, i.DocPK, userID, i.DocID, i.Role)
+		_, err := s.exec(ctx, tx, `INSERT INTO doc_members (doc_pk, user_id, doc_id, role, proof) VALUES (?, ?, ?, ?, ?)`, i.DocPK, userID, i.DocID, i.Role, proof)
 		return err
 	})
 }
 
 // transferOwner makes the invited user the document's owner, in the transaction that took their invitation; the old
-// owner becomes a member with write. ErrQuota when the document does not fit into the new owner's storage.
+// owner becomes a member with write and the links end. ErrQuota when the document does not fit into the new owner's storage.
 func (s *Store) transferOwner(ctx context.Context, tx *sql.Tx, i *Invitation, userID int64, defaultQuota int64) error {
 	if s.postgres {
 		// writes to one user's documents wait for each other, so two transfers cannot overshoot the quota; the
@@ -2370,6 +2641,10 @@ func (s *Store) transferOwner(ctx context.Context, tx *sql.Tx, i *Invitation, us
 		if _, err := s.exec(ctx, tx, `SELECT pk FROM docs WHERE pk = ? FOR NO KEY UPDATE`, i.DocPK); err != nil {
 			return err
 		}
+	}
+	// the links hold the keys of the old owner, who may lack some the new one has
+	if _, err := s.deleteLinks(ctx, tx, i.DocPK, `TRUE`); err != nil {
+		return err
 	}
 	var docBytes int64
 	if err := s.row(ctx, tx, `SELECT bytes FROM docs WHERE pk = ?`, i.DocPK).Scan(&docBytes); err != nil {
@@ -2432,7 +2707,7 @@ func (s *Store) Uninvite(ctx context.Context, docPK, userID int64) error {
 
 // Invited lists who has an invitation to the document and has not answered yet.
 func (s *Store) Invited(ctx context.Context, doc *Doc) ([]Member, error) {
-	rows, err := s.db.QueryContext(ctx, s.q(`SELECT u.id, u.name, i.role FROM doc_invitations i JOIN users u ON u.id = i.user_id WHERE i.doc_pk = ? ORDER BY u.name`), doc.PK)
+	rows, err := s.db.QueryContext(ctx, s.q(`SELECT u.id, u.name, i.role, i.proof FROM doc_invitations i JOIN users u ON u.id = i.user_id WHERE i.doc_pk = ? ORDER BY u.name`), doc.PK)
 	if err != nil {
 		return nil, err
 	}
@@ -2440,7 +2715,7 @@ func (s *Store) Invited(ctx context.Context, doc *Doc) ([]Member, error) {
 	out := []Member{}
 	for rows.Next() {
 		var m Member
-		if err := rows.Scan(&m.UserID, &m.Name, &m.Role); err != nil {
+		if err := rows.Scan(&m.UserID, &m.Name, &m.Role, &m.Proof); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
@@ -2543,15 +2818,27 @@ func (s *Store) HidesKey(ctx context.Context, userID int64, other *User) (bool, 
 }
 
 // Unshare removes a member (never the owner), their copies of the keys and an open invitation, also one to take
-// over the document.
+// over the document. When doc is the owner's, who removes someone else, the document's links go too: the removed
+// member may know them. A member who leaves can come back through a link.
 func (s *Store) Unshare(ctx context.Context, doc *Doc, userID int64) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
+		if err := s.lockDoc(ctx, tx, doc.PK); err != nil {
+			return err
+		}
+		if err := s.endSpaces(ctx, tx, `doc_pk = ? AND user_id = ? AND role <> 'owner'`, doc.PK, userID); err != nil {
+			return err
+		}
 		n, err := s.exec(ctx, tx, `DELETE FROM doc_members WHERE doc_pk = ? AND user_id = ? AND role <> 'owner'`, doc.PK, userID)
 		if err != nil {
 			return err
 		}
 		if n == 0 {
 			return ErrNotFound
+		}
+		if doc.Role == "owner" {
+			if _, err := s.deleteLinks(ctx, tx, doc.PK, `TRUE`); err != nil {
+				return err
+			}
 		}
 		if _, err := s.exec(ctx, tx, `DELETE FROM doc_invitations WHERE doc_pk = ? AND user_id = ?`, doc.PK, userID); err != nil {
 			return err
@@ -2617,6 +2904,8 @@ type DocData struct {
 	Updates         []Update
 	Keys            []DocKey
 	Media           []string
+	// Links are the links the account made to its own document
+	Links []ShareLink
 }
 
 // Export returns everything the server holds for the account: its documents (its own and those shared with it) with
@@ -2668,6 +2957,11 @@ func (s *Store) Export(ctx context.Context, userID int64) (*AccountData, error) 
 			r.doc.Media = append(r.doc.Media, id)
 		}
 		slices.Sort(r.doc.Media)
+		if r.doc.Role == "owner" {
+			if r.doc.Links, err = s.Links(ctx, doc); err != nil {
+				return nil, err
+			}
+		}
 		out.Docs = append(out.Docs, r.doc)
 	}
 	if out.Identities, err = s.Identities(ctx, userID); err != nil {

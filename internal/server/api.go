@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/BrainSpace-app/BrainSpace-Server/internal/store"
@@ -22,10 +23,13 @@ import (
 // and keys are bytes the server stores and hands out to the document's members.
 
 var (
-	docPattern   = regexp.MustCompile(`^(user|d-[0-9a-f-]{8,64})$`)
+	docPattern   = regexp.MustCompile(`^(user|[ds]-[0-9a-f-]{8,64})$`)
 	mediaPattern = regexp.MustCompile(`^[0-9a-f]{32,128}$`)
 	keyPattern   = regexp.MustCompile(`^[0-9a-f]{8,64}$`)
 )
+
+// isSpace tells whether the document is a shared space, which holds several decks, notes and files, and not a deck.
+func isSpace(docID string) bool { return strings.HasPrefix(docID, "s-") }
 
 // maxKeysBytes limits a user's key material and a wrapped document key.
 const maxKeysBytes = 64 << 10
@@ -124,20 +128,25 @@ func noSuchUser(w http.ResponseWriter) {
 }
 
 // lookUp finds the user named in the path, nil when there is none. Naming another user counts against the
-// account's lookup limit, since the answers tell whether a name has an account.
+// account's lookup limit, since the answers tell whether a name has an account; not for someone they share a document
+// with, whom the app asks about one by one when a space gets a new key.
 func (s *Server) lookUp(w http.ResponseWriter, r *http.Request, user *store.User) (*store.User, bool) {
 	if store.CleanName(r.PathValue("name")) == user.Name {
 		return user, true
 	}
-	if !s.allowLookup(w, user) {
+	other, err := s.store.UserByName(r.Context(), r.PathValue("name"))
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		s.failStore(w, err)
 		return nil, false
 	}
-	other, err := s.store.UserByName(r.Context(), r.PathValue("name"))
-	if errors.Is(err, store.ErrNotFound) {
-		return nil, true
+	known := false
+	if other != nil {
+		if known, err = s.store.Shares(r.Context(), user.ID, other.ID); err != nil {
+			s.failStore(w, err)
+			return nil, false
+		}
 	}
-	if err != nil {
-		s.failStore(w, err)
+	if !known && !s.allowLookup(w, user) {
 		return nil, false
 	}
 	return other, true
@@ -509,8 +518,7 @@ const unlistedGrace = 24 * time.Hour
 var temporaryPattern = regexp.MustCompile(`^[0-9a-f]{32,128}\.tmp-[0-9]+$`)
 
 // removeUnlistedImages removes the image files of existing documents that the database has not listed for
-// unlistedGrace, such as one whose deletion was noted but whose file could not be removed then, and the temporary
-// files of old uploads. The folders of deleted documents are left to RemoveLeftImages, which is the only caller.
+// unlistedGrace, such as one of an upload the server stopped in the middle of, and the temporary files of old uploads. The folders of deleted documents are left to RemoveLeftImages, which is the only caller.
 func (s *Server) removeUnlistedImages(ctx context.Context) error {
 	folders, err := os.ReadDir(filepath.Join(s.cfg.DataDir, "media"))
 	if err != nil {
@@ -568,7 +576,7 @@ func (s *Server) removeUnlistedOf(ctx context.Context, doc *store.Doc, since map
 func (s *Server) removeUnlisted(ctx context.Context, doc *store.Doc, id string) error {
 	path := s.mediaPath(doc, id)
 	defer s.placing.lock(path)()
-	if listed, err := s.hasMedia(ctx, doc, id); err != nil || listed {
+	if listed, err := s.store.HasMedia(ctx, doc.PK, id); err != nil || listed {
 		return err
 	}
 	return ignoreGone(os.Remove(path))
@@ -625,6 +633,14 @@ func (s *Server) getMedia(w http.ResponseWriter, r *http.Request, user *store.Us
 		fail(w, http.StatusBadRequest, "not an image id")
 		return
 	}
+	// the file of a deleted image may still wait for its removal
+	if have, err := s.store.HasMedia(r.Context(), doc.PK, id); err != nil {
+		s.failStore(w, err)
+		return
+	} else if !have {
+		fail(w, http.StatusNotFound, "not found")
+		return
+	}
 	file, err := os.Open(s.mediaPath(doc, id))
 	if errors.Is(err, os.ErrNotExist) {
 		fail(w, http.StatusNotFound, "not found")
@@ -652,7 +668,7 @@ func (s *Server) putMedia(w http.ResponseWriter, r *http.Request, user *store.Us
 	if doc == nil {
 		return
 	}
-	if have, err := s.hasMedia(r.Context(), doc, id); err != nil || have {
+	if have, err := s.store.HasMedia(r.Context(), doc.PK, id); err != nil || have {
 		s.storedAlready(w, err)
 		return
 	}
@@ -666,7 +682,7 @@ func (s *Server) putMedia(w http.ResponseWriter, r *http.Request, user *store.Us
 			return
 		} else if full {
 			// a parallel upload of the same image may have filled the storage with it
-			if have, err := s.hasMedia(r.Context(), doc, id); err != nil || have {
+			if have, err := s.store.HasMedia(r.Context(), doc.PK, id); err != nil || have {
 				s.storedAlready(w, err)
 			} else {
 				storageFull(w)
@@ -685,7 +701,7 @@ func (s *Server) putMedia(w http.ResponseWriter, r *http.Request, user *store.Us
 		return
 	}
 	// under another name first, so a reader never finds half an image
-	temporary, size, ok := s.receive(w, r, path)
+	temporary, size, ok := s.receive(w, r, doc, path)
 	if !ok {
 		return
 	}
@@ -714,11 +730,11 @@ func (s *Server) putMedia(w http.ResponseWriter, r *http.Request, user *store.Us
 func (s *Server) place(ctx context.Context, doc *store.Doc, id, temporary string, size int64) (bool, error) {
 	path := s.mediaPath(doc, id)
 	defer s.placing.lock(path)()
-	if have, err := s.hasMedia(ctx, doc, id); err != nil || have {
+	if have, err := s.store.HasMedia(ctx, doc.PK, id); err != nil || have {
 		return false, err
 	}
 	if err := os.Rename(temporary, path); err != nil {
-		return false, err
+		return false, s.orGone(ctx, doc, err)
 	}
 	added, err := s.store.AddMedia(ctx, doc, id, size, s.cfg.QuotaBytes)
 	if err != nil {
@@ -727,9 +743,12 @@ func (s *Server) place(ctx context.Context, doc *store.Doc, id, temporary string
 	return added, err
 }
 
-func (s *Server) hasMedia(ctx context.Context, doc *store.Doc, id string) (bool, error) {
-	have, err := s.store.MediaIDs(ctx, doc)
-	return have[id], err
+// orGone is the error of writing an image file, or ErrNotFound when the document was deleted meanwhile, with its folder.
+func (s *Server) orGone(ctx context.Context, doc *store.Doc, err error) error {
+	if _, gone := s.store.Doc(ctx, doc.OwnerID, doc.ID); errors.Is(gone, store.ErrNotFound) {
+		return gone
+	}
+	return err
 }
 
 // storedAlready answers an upload of an image that is there: images are named by their content.
@@ -745,6 +764,8 @@ func (s *Server) storedAlready(w http.ResponseWriter, err error) {
 // deleted leaves nothing behind. One that another upload stored meanwhile stays, and so does one the database cannot
 // tell about. The folder goes only with its document: an upload of another image may be about to write into it.
 func (s *Server) dropUnlisted(ctx context.Context, doc *store.Doc, path string) {
+	// the upload may have failed because its client is gone
+	ctx = context.WithoutCancel(ctx)
 	if have, err := s.store.MediaIDs(ctx, doc); err != nil || have[filepath.Base(path)] {
 		return
 	}
@@ -756,10 +777,10 @@ func (s *Server) dropUnlisted(ctx context.Context, doc *store.Doc, path string) 
 
 // receive writes the request's body, of at most MaxUploadBytes, to a new file next to path; it answers itself when
 // that fails.
-func (s *Server) receive(w http.ResponseWriter, r *http.Request, path string) (string, int64, bool) {
+func (s *Server) receive(w http.ResponseWriter, r *http.Request, doc *store.Doc, path string) (string, int64, bool) {
 	file, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*")
 	if err != nil {
-		s.failStore(w, err)
+		s.failStore(w, s.orGone(r.Context(), doc, err))
 		return "", 0, false
 	}
 	size, err := io.Copy(file, http.MaxBytesReader(w, r.Body, s.cfg.MaxUploadBytes))
@@ -772,6 +793,75 @@ func (s *Server) receive(w http.ResponseWriter, r *http.Request, path string) (s
 		return "", 0, false
 	}
 	return file.Name(), size, true
+}
+
+// deleteMedia removes a stored image and frees the owner's usage. Only the owner may, since the rekey that needs it
+// is driven by them. An image that is not there answers 204 as well, so a retry is safe. So does one whose file cannot
+// be removed now: it is deleted for everyone, and RemoveLeftImages goes on trying to remove the file.
+func (s *Server) deleteMedia(w http.ResponseWriter, r *http.Request, user *store.User) {
+	doc := s.doc(w, r, user, false)
+	if doc == nil {
+		return
+	}
+	if doc.Role != "owner" {
+		notImageOwner(w)
+		return
+	}
+	id := r.PathValue("id")
+	if !mediaPattern.MatchString(id) {
+		fail(w, http.StatusBadRequest, "not an image id")
+		return
+	}
+	path := s.mediaPath(doc, id)
+	// uploads of one image take turns with the delete, so a retry never removes the file an upload is about to note
+	defer s.placing.lock(path)()
+	if err := s.store.DeleteMedia(r.Context(), doc, id); errors.Is(err, store.ErrNotOwner) {
+		notImageOwner(w)
+		return
+	} else if err != nil {
+		s.failStore(w, err)
+		return
+	}
+	if err := s.removeImageFile(context.WithoutCancel(r.Context()), doc.PK, id); err != nil {
+		s.log.Error("a deleted image is not cleaned up yet; it is noted in media_file_cleanup and tried again later", "err", err)
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// removeImageFile removes the file of a deleted image and then its note in media_file_cleanup. The caller holds the
+// lock of the image's path.
+func (s *Server) removeImageFile(ctx context.Context, docPK int64, id string) error {
+	path := filepath.Join(mediaDir(s.cfg.DataDir, docPK), id)
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return errors.Join(fmt.Errorf("a deleted image is left on the disk: %w", err),
+			s.store.MediaFileCleanupFailed(ctx, docPK, id, err.Error()))
+	}
+	return s.store.MediaFileCleaned(ctx, docPK, id)
+}
+
+func (s *Server) removeLeftImageFiles(ctx context.Context) error {
+	left, err := s.store.MediaFileCleanups(ctx)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, c := range left {
+		errs = append(errs, s.removeLeftImageFile(ctx, c.DocPK, c.MediaID))
+	}
+	return errors.Join(errs...)
+}
+
+func (s *Server) removeLeftImageFile(ctx context.Context, docPK int64, id string) error {
+	defer s.placing.lock(filepath.Join(mediaDir(s.cfg.DataDir, docPK), id))()
+	// uploaded again since the cleanups were listed: the file is the new image's
+	if have, err := s.store.HasMedia(ctx, docPK, id); err != nil || have {
+		return err
+	}
+	return s.removeImageFile(ctx, docPK, id)
+}
+
+func notImageOwner(w http.ResponseWriter) {
+	fail(w, http.StatusForbidden, "only the owner of a document deletes its images")
 }
 
 // --- a document's keys and members ---
@@ -849,6 +939,34 @@ func (s *Server) putDocKey(w http.ResponseWriter, r *http.Request, user *store.U
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// deleteDoc deletes a shared space for everyone, which its owner does after ending the sharing: what it holds is in
+// the owner's own documents by then. The document "user" and the decks go only with the account.
+func (s *Server) deleteDoc(w http.ResponseWriter, r *http.Request, user *store.User) {
+	doc := s.doc(w, r, user, false)
+	if doc == nil {
+		return
+	}
+	if doc.Role != "owner" || !strings.HasPrefix(doc.ID, "s-") {
+		fail(w, http.StatusForbidden, "only the owner of a shared space can delete it")
+		return
+	}
+	deleted, err := s.store.DeleteDoc(r.Context(), doc, user.ID)
+	if err != nil {
+		s.failStore(w, err)
+		return
+	}
+	s.auditInfo(r.Context(), "shared space deleted", "doc", doc.ID, "owner", user.Name, "members", len(deleted.Members))
+	s.hub.tell(append(deleted.Members, user.ID), doc.ID)
+	for _, id := range deleted.Invited {
+		s.hub.invited(id)
+	}
+	if err := removeImageFolders(r.Context(), s.store, s.cfg.DataDir, []int64{doc.PK}); err != nil {
+		s.log.Error("images of a deleted space are left on the disk; they are noted in media_cleanup and removed later",
+			"doc", doc.ID, "err", err)
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Server) getMembers(w http.ResponseWriter, r *http.Request, user *store.User) {
 	doc := s.doc(w, r, user, false)
 	if doc == nil {
@@ -870,15 +988,74 @@ func (s *Server) getMembers(w http.ResponseWriter, r *http.Request, user *store.
 		Name  string `json:"name"`
 		Role  string `json:"role"`
 		State string `json:"state"`
+		Proof string `json:"proof,omitempty"`
 	}
 	out := []entry{}
 	for _, m := range members {
-		out = append(out, entry{Name: m.Name, Role: m.Role, State: "member"})
+		if doc.Role != "owner" {
+			m.Proof = ""
+		}
+		out = append(out, entry{Name: m.Name, Role: m.Role, State: "member", Proof: m.Proof})
 	}
 	for _, m := range invited {
-		out = append(out, entry{Name: m.Name, Role: m.Role, State: "invited"})
+		out = append(out, entry{Name: m.Name, Role: m.Role, State: "invited", Proof: m.Proof})
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+var memberProofPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
+
+const badMemberProof = "the member proof must be 16 to 128 characters of base64url"
+
+// putMemberProof stores the proof the owner's app made for a member or someone invited, which GET members hands back
+// to the owner. The server cannot check it: it is made with a key of the document.
+func (s *Server) putMemberProof(w http.ResponseWriter, r *http.Request, user *store.User) {
+	doc := s.doc(w, r, user, false)
+	if doc == nil {
+		return
+	}
+	if doc.Role != "owner" {
+		fail(w, http.StatusForbidden, "only the owner stores proofs for members")
+		return
+	}
+	data, ok := readBody(w, r, maxKeysBytes)
+	if !ok {
+		return
+	}
+	var body struct {
+		Proof string `json:"proof"`
+	}
+	if err := json.Unmarshal(data, &body); err != nil || !memberProofPattern.MatchString(body.Proof) {
+		fail(w, http.StatusBadRequest, badMemberProof)
+		return
+	}
+	other, ok := s.lookUp(w, r, user)
+	if !ok {
+		return
+	}
+	if other == nil {
+		fail(w, http.StatusNotFound, "not found")
+		return
+	}
+	if err := s.store.SetMemberProof(r.Context(), doc, other.ID, body.Proof); err != nil {
+		s.failStore(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// docKeys decodes the wrapped keys of a request; it answers itself when one is not valid.
+func docKeys(w http.ResponseWriter, wire []wireKey) ([]store.DocKey, bool) {
+	keys := []store.DocKey{}
+	for _, k := range wire {
+		raw, err := base64.StdEncoding.DecodeString(k.Wrapped)
+		if err != nil || !keyPattern.MatchString(k.ID) || len(raw) == 0 || len(raw) > maxKeysBytes {
+			fail(w, http.StatusBadRequest, "a key is not valid")
+			return nil, false
+		}
+		keys = append(keys, store.DocKey{ID: k.ID, Wrapped: raw})
+	}
+	return keys, true
 }
 
 // putMember shares the document with a user, or changes their role. The body carries the role and the document's
@@ -918,14 +1095,9 @@ func (s *Server) putMember(w http.ResponseWriter, r *http.Request, user *store.U
 		fail(w, http.StatusBadRequest, "a deck cannot be shared with its owner")
 		return
 	}
-	keys := []store.DocKey{}
-	for _, k := range body.Keys {
-		raw, err := base64.StdEncoding.DecodeString(k.Wrapped)
-		if err != nil || !keyPattern.MatchString(k.ID) || len(raw) == 0 || len(raw) > maxKeysBytes {
-			fail(w, http.StatusBadRequest, "a key is not valid")
-			return
-		}
-		keys = append(keys, store.DocKey{ID: k.ID, Wrapped: raw})
+	keys, ok := docKeys(w, body.Keys)
+	if !ok {
+		return
 	}
 	member, err := s.store.IsMember(r.Context(), doc, other.ID)
 	if err != nil {

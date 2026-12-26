@@ -2,9 +2,31 @@
 
 ## Unreleased
 
-- Every hour the server removes the image files that no existing deck has listed in the database for a day, such as
-  one whose deletion went through while the file could not be removed, and the temporary files of uploads that are
-  more than a day old. No API or feature changes.
+- Shared spaces (feature `shared-spaces`): documents named `s-<uuid>` are accepted wherever `d-<uuid>` is.
+- Share links (feature `share-links`): the owner of a document makes links that let people with an account join it, with
+  a role, an optional end and a number of uses (`/api/v1/docs/{doc}/links`, `/api/v1/links/{id}`), and `/join/{id}` tells
+  someone who opens one in a browser what to do. The secret of a link never reaches the server. Removing a member
+  deletes the document's links, taking write away deletes the ones for editing, and so does a new key of the document,
+  which the links lack, or a new owner. The id of a link that is gone cannot be used again. Their data counts for the owner's storage. The guide says what to set.
+- Members carry a proof (feature `member-proof`), made by the apps with a key of the document and stored as it is: a
+  joining app sends `memberProof`, the owner's app sets one with `PUT /api/v1/docs/{doc}/members/{name}/proof` and reads
+  them in the list of members. With it the owner's app gives new keys only to people who were let in, not to a member
+  the server made up.
+- `DELETE /api/v1/docs/{doc}` (feature `doc-delete`) deletes a shared space for everyone, for its owner only: the app
+  calls it after the owner ended the sharing, so that the space no longer counts for their storage. Whoever had a
+  space that was deleted, or was removed from it, does not create it again with a late upload: the server answers 404.
+- Looking up someone the account already shares a document with no longer counts towards the limit on lookups, so the
+  app can renew the keys and proofs of a large space at once.
+- An upload to a document that is being deleted gets 404 instead of 500, and cannot deadlock with the deletion on
+  Postgres.
+- The owner of a deck deletes a stored image (feature `media-delete`): `DELETE /api/v1/docs/{doc}/media/{id}` removes
+  its file and frees its bytes in the owner's storage, so a rekey after removing a member can drop the images sealed
+  under the old key. Members get 403; an image that is not there answers 204, so a retry is safe.
+  A file that cannot be removed at once is noted in the new table `media_file_cleanup`; the server tries again at its
+  start and every hour until the file is gone.
+- Every hour the server also removes the image files that no existing deck has listed in the database for a day, such as
+  one of an upload the server stopped in the middle of, and the temporary files of uploads that are more than a day
+  old. No API or feature changes.
 
 ## 0.3.0 (2026-12-02)
 

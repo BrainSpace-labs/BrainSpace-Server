@@ -3,10 +3,12 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
 	"github.com/BrainSpace-app/BrainSpace-Server/internal/config"
+	"github.com/BrainSpace-app/BrainSpace-Server/internal/store"
 )
 
 // ownerOf returns the document's owner id and the roles of its members, as the store sees them.
@@ -257,4 +259,49 @@ func TestATransferThatDoesNotFitIntoTheNewOwnersStorage(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAnImageDeleteThatATransferOvertakes(t *testing.T) {
+	for name, database := range databases(t) {
+		t.Run(name, func(t *testing.T) {
+			p := collaborators(t, database, nil)
+			ada, bob := p.ada, p.bob
+			image := strings.Repeat("ab", 32)
+			path := "/docs/" + deck + "/media/" + image
+			ada.expect(204, "PUT", "/docs/"+deck+"/members/bob", shareBody("write", keyID))
+			ada.expect(204, "PUT", path, []byte("image bytes"))
+			beforeTransfer, err := p.f.store.Doc(t.Context(), p.f.userID("ada"), deck)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ada.expect(202, "POST", "/docs/"+deck+"/owner", []byte(`{"name":"bob"}`))
+			bob.expect(204, "POST", "/invitations/ada/"+deck+"/accept", nil)
+
+			if err := p.f.store.DeleteMedia(t.Context(), beforeTransfer, image); !errors.Is(err, store.ErrNotOwner) {
+				t.Fatalf("a delete by the old owner: %v", err)
+			}
+			bob.expect(200, "GET", path, nil)
+			ada.expect(403, "DELETE", path, nil)
+			bob.expect(204, "DELETE", path, nil)
+		})
+	}
+}
+
+func TestATransferEndsTheShareLinks(t *testing.T) {
+	eachDatabase(t, func(t *testing.T, database string) {
+		p := spaceOwners(t, database, nil)
+		p.ada.expect(204, "PUT", "/docs/"+space+"/members/bob", shareBody("write", keyID))
+		p.ada.makeLink(linkID(1), "write", nil, nil)
+		p.ada.expect(202, "POST", "/docs/"+space+"/owner", []byte(`{"name":"bob"}`))
+		if len(p.ada.links()) != 1 {
+			t.Fatal("the offer alone ended the link")
+		}
+		p.bob.expect(204, "POST", "/invitations/ada/"+space+"/accept", nil)
+		if got := p.bob.links(); len(got) != 0 {
+			t.Fatalf("links of the old owner: %v", got)
+		}
+		p.carol.join(404, linkID(1), keyID)
+		p.bob.makeLink(linkID(2), "write", nil, nil)
+		p.carol.join(200, linkID(2), keyID)
+	})
 }

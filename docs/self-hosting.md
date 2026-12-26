@@ -18,7 +18,7 @@ docker compose up -d
 docker compose exec server brainspace-sync user add ada ada@example.org   # asks for a password (at least 10 characters)
 ```
 
-Then, in BrainSpace: Settings › Sync › BrainSpace server, enter the address, sign in, and choose a sync password.
+Then, in BrainSpace: Settings › Sync › Sync server, enter the address, sign in, and choose a sync password.
 
 This runs one container with the built-in database (SQLite). Accounts, documents and images are in the volume `data`.
 The server runs its database migrations itself when it starts.
@@ -372,7 +372,7 @@ cannot be read by anyone. Their devices still have their data and can start anew
 ## Limits
 
 In `.env`: `MAX_UPLOAD_MB` (default 64) is the largest single upload, an image or one large change. `QUOTA_MB`
-(default 2048, 0 for none) is what the decks a user owns may hold in all; shared decks count for their owner.
+(default 2048, 0 for none) is what the decks and shared spaces a user owns may hold in all; shared ones count for their owner.
 `user quota` or a provider's `quota_claim` gives one account a quota of its own.
 
 A device stays signed in while it syncs at least every 90 days, for at most `SESSION_MAX_DAYS` (default 365, 0 for
@@ -419,6 +419,72 @@ from then on. Until they accept, nothing changes; offering again replaces the op
 member again or ending the sharing with them takes it back. Once the old owner is not the owner anymore, their
 account can be deleted even though the deck stays shared.
 
+## Shared spaces and share links
+
+People on this server can work in one space together (features `shared-spaces` and `share-links`): decks, notes, PDFs
+and files. The owner shares a space in the app and passes on a link; whoever has the link and an account here joins.
+
+### What you set
+
+Nothing has to be switched on. Check these in `.env`, then run `docker compose up -d`:
+
+1. `PUBLIC_URL`: the `https://` address everyone who is to join can reach, from outside too when they are not in your
+   network. The links start with it, and links made before you change it stop working.
+2. `QUOTA_MB` (default 2048): everything in a shared space counts for its **owner**, whoever added it. PDFs and files
+   take more room than decks. For one owner: `docker compose exec server brainspace-sync user quota <name> <MB>`.
+3. `MEMBER_MB_PER_DAY` (default 512) and `MEMBER_WRITES_PER_MINUTE` (default 120): what one member may add per day and
+   minute to what one owner shares. Raise them when members bring large files or many at once.
+4. `MAX_UPLOAD_MB` (default 64): the largest single file. A reverse proxy has a limit of its own (nginx:
+   `client_max_body_size`), which must be at least as large.
+
+Everyone who joins needs an account on this server. Pick one way:
+
+- **You add them**: `docker compose exec server brainspace-sync user add <name>` asks for a password, which you pass on.
+- **They make one with an invite link**: set `registration: invite` in `config/config.yaml`, restart, and make a link
+  per person on the [administration page](#the-administration-page).
+- **They make one themselves**: `registration: approval` (you approve each) or `registration: true` (anyone who reaches
+  the server). Set up [mail](#mail-confirming-addresses-and-forgotten-passwords) with both.
+- **They sign in with an account they have**: an [OpenID Connect provider](#who-may-sign-in) with `create_users: true`.
+
+An update from an earlier version adds a table to the database when the server starts. Make a [backup](#backup) first:
+an older version ignores the table, but does not accept shared spaces.
+
+### What you give the people who use it
+
+1. The server's address, your `PUBLIC_URL`, for example `https://sync.example.org`. They enter it in BrainSpace under
+   Settings › Sync › Sync server.
+2. Their account: the user name and password, or the invite link, or which button to press on the sign-in page.
+3. That they choose a sync password of their own in the app, which nobody can reset, you included, and keep the
+   recovery key.
+
+The link to a space comes from the space's owner, not from you. A person who has all three pastes it into BrainSpace
+with **Join a shared space…**. Opened in a browser, the link shows a page with these steps, this server's address and
+how to get an account here.
+
+### What a link lets in, and what the server knows
+
+- A link is `<PUBLIC_URL>/join/<id>#<secret>`. Browsers and the app never send the part after `#`: the server gets a
+  proof derived from it and keeps only the proof's hash, and the space's keys only sealed. So you cannot open a space or
+  recover a link; the owner makes a new one. Your proxy's log shows `/join/<id>` without the secret.
+- Whoever has the whole link and an account can join, for reading or for editing as the link says. The owner can give a
+  link an end and a number of uses, and revoke it. Who joined stays a member until the owner removes them.
+- When the owner removes a member, all links of that space stop working, because the removed person knows them; when a
+  member may only read from now on, the links for editing do. The owner makes new links.
+- A link that is wrong, revoked, expired or used up always gets the same 404. An account that opens more than
+  `RATE_LIMIT` of those a minute waits (429). Someone the owner blocked, or who blocked the owner, gets the 404 too, and
+  so does everyone while the owner's account is disabled.
+- When the owner ends the sharing for everyone, their app first puts the content into the owner's own documents and
+  then deletes the space here (feature `doc-delete`): its updates, files, keys and links are gone and count for
+  nobody. The members keep their copies as an ordinary space. If a folder in `media/` cannot be removed, the server
+  tries again as after [deleting an account](#deleting-an-account).
+- The app gives new keys only to members who prove with a key of the space that they came through a link, or whom the
+  owner added (feature `member-proof`). The proofs are in the database, and you cannot make or check one: a member
+  added there by hand is shown to the owner as not confirmed and can read nothing new.
+- `INVITATIONS=required` does not concern links: someone who joins through one has agreed to it.
+- [The log](#the-log) has links made and revoked and who joined through which, by the link's id.
+
+Apps from before shared spaces keep syncing what they synced; they do not show shared spaces.
+
 ## Lost devices
 
 `user signout <name>` signs an account out on every device without blocking it, and an app can do the same for its
@@ -428,7 +494,7 @@ out from the laptop. An event stream the lost device holds open closes within 25
 
 ## Deleting an account
 
-Deleting an account deletes every deck it owns, also for the others it is shared with: their apps are told, and the
+Deleting an account deletes every deck and shared space it owns, also for the others it is shared with: their apps are told, and the
 deck is gone for them, as are open invitations to it. `user delete` and the deletion page name those decks first. To
 keep a deck for the others, the owner offers it to a member with `write` beforehand and lets them take it over.
 
@@ -444,11 +510,15 @@ because of its permissions) does not stop the deletion: it is noted in the table
 tries and the last error, logged as an error, and the server tries again when it starts and every hour, until the
 folder is gone. `SELECT * FROM media_cleanup` shows what is left; the folders are `media/<doc_pk>`.
 
+A single image the owner of a deck deletes is treated alike: it cannot be downloaded any more at once, and a file that
+cannot be removed is noted in the table `media_file_cleanup` and tried again when the server starts and every hour. The
+files are `media/<doc_pk>/<media_id>`.
+
 Every hour, too, the server looks in the folders of existing decks for image files the database does not list, such as
-one whose deletion went through while the file could not be removed. It removes a file it has found unlisted for a day
-since it started, and the temporary files of uploads nothing was written to for more than a day. A file it cannot
-remove is logged as an error and tried again an hour later. So do not leave the server running with an older database
-than its `media/` belongs to: when you restore a [backup](#backup), restore both before you start it.
+one of an upload the server stopped in the middle of. It removes a file it has found unlisted for a day since it
+started, and the temporary files of uploads nothing was written to for more than a day. A file it cannot remove is
+logged as an error and tried again an hour later. So do not leave the server running with an older database than its
+`media/` belongs to: when you restore a [backup](#backup), restore both before you start it.
 
 The account page at `/account` (sign in on the server's sign-in page) deletes the account too, at `/account/delete`
 after the account's password, and downloads everything the server holds for it at `/account/export`. An app gets
@@ -462,7 +532,7 @@ and their images, still end-to-end encrypted, which the app can import.
 The server logs sign-ins (with the way and the address), wrong passwords and the tries it refuses after them, refused
 sign-ins through a provider, new accounts (registered, through an invite link, or made through a provider), approvals,
 rejections and invite links made or withdrawn on the administration page, confirmed addresses, passwords set through a
-mail, the start, role changes and end of sharing, offered and transferred ownership, and deleted accounts (with wrong
+mail, the start, role changes and end of sharing, share links made, revoked and joined through, shared spaces deleted, offered and transferred ownership, and deleted accounts (with wrong
 passwords for a deletion and the shared decks it deleted). It also logs the changes made on the account and
 administration pages, linked and unlinked sign-in methods, devices signed out (also by a provider's back-channel logout,
 and the logout tokens it refuses), and refresh tokens that came back after they were used. What `brainspace-sync`
@@ -503,6 +573,10 @@ docker compose start server
 (The volume's name starts with the folder's name, here `brainspace-server_`; `docker volume ls` shows it.) A backup holds only
 encrypted content. Every device also has its user's full data, so a lost server loses no cards: set a new one up and
 connect the devices again.
+
+Deleting an image removes it from the server, not from the backups made before: there it stays, still end-to-end
+encrypted, until the backup itself is deleted, and restoring such a backup brings it back. Give backups a fixed
+retention period, for example 30 days, and delete older ones automatically, so deleted images disappear from them too.
 
 ## Update
 
