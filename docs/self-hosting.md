@@ -473,7 +473,7 @@ how to get an account here.
   proof derived from it and keeps only the proof's hash, and the space's keys only sealed. So you cannot open a space or
   recover a link; the owner makes a new one. Your proxy's log shows `/join/<id>` without the secret.
 - The page a link opens in a browser has a small script, `/assets/join.js`, that reads the part after `#` to open the app
-  or copy the link. The page's policy lets it send nothing. Whoever controls the server could serve another script, so
+  or copy the link. It sends the secret nowhere, and the page's policy blocks connections. Whoever controls the server could serve another script, so
   someone who does not trust the server pastes the link into the app instead of opening it.
 - Whoever has the whole link and an account can join, for reading or for editing as the link says. The owner can give a
   link an end and a number of uses, and revoke it. Who joined stays a member until the owner removes them.

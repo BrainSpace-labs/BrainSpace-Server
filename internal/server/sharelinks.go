@@ -273,7 +273,7 @@ var _ = must(pages.Parse(`
 `))
 
 // joinPage hands the share link someone opens in a browser to the app. It looks nothing up, so it says nothing about
-// whether the link works. Its script reads the secret after the #, and the page's policy lets it send nothing. It must
+// whether the link works. Its script reads the secret after the #, sends it nowhere, and the page's policy blocks connections. It must
 // never redirect: a browser would carry the secret along.
 func (s *Server) joinPage(w http.ResponseWriter, r *http.Request) {
 	if !linkPattern.MatchString(r.PathValue("id")) {
