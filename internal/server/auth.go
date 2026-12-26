@@ -957,6 +957,8 @@ type oidcProvider struct {
 	ready    atomic.Bool
 	oauth    oauth2.Config
 	verifier *oidc.IDTokenVerifier
+	// userInfo is nil when the provider has no userinfo endpoint
+	userInfo func(context.Context, oauth2.TokenSource) (*oidc.UserInfo, error)
 	failedAt time.Time
 	lastErr  error
 	retrying atomic.Bool
@@ -998,6 +1000,9 @@ func (p *oidcProvider) discover(ctx context.Context) error {
 		RedirectURL: p.publicURL + "/oidc/" + p.config.ID + "/callback",
 	}
 	p.verifier = provider.Verifier(&oidc.Config{ClientID: p.config.ClientID})
+	if provider.UserInfoEndpoint() != "" {
+		p.userInfo = provider.UserInfo
+	}
 	var logout struct {
 		EndSession string `json:"end_session_endpoint"`
 	}
@@ -1162,15 +1167,18 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 		refused("the identity token is not valid")
 		return
 	}
-	var claims struct {
-		Email         string          `json:"email"`
-		EmailVerified json.RawMessage `json:"email_verified"`
-		Username      string          `json:"preferred_username"`
-		SID           string          `json:"sid"`
-	}
 	var all map[string]any
-	if err := idToken.Claims(&claims); err != nil || idToken.Claims(&all) != nil {
+	if err := idToken.Claims(&all); err != nil {
 		refused("the identity token's claims cannot be read")
+		return
+	}
+	if err := s.addUserInfo(r.Context(), provider, token, idToken.Subject, all); err != nil {
+		refused(err.Error())
+		return
+	}
+	claims, err := readProfile(all)
+	if err != nil {
+		refused("the provider's claims cannot be read")
 		return
 	}
 	// an address the provider has not checked could be anyone's

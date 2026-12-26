@@ -1,0 +1,113 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/coreos/go-oidc/v3/oidc"
+	"golang.org/x/oauth2"
+
+	"github.com/BrainSpace-app/BrainSpace-Server/internal/config"
+)
+
+type profileClaims struct {
+	Email         string          `json:"email"`
+	EmailVerified json.RawMessage `json:"email_verified"`
+	Username      string          `json:"preferred_username"`
+	SID           string          `json:"sid"`
+}
+
+func readProfile(claims map[string]any) (profileClaims, error) {
+	var profile profileClaims
+	encoded, err := json.Marshal(claims)
+	if err != nil {
+		return profile, err
+	}
+	return profile, json.Unmarshal(encoded, &profile)
+}
+
+// addUserInfo adds the claims the provider leaves out of the identity token and gives only at its userinfo
+// endpoint, as Zitadel does by default. What the identity token has is never replaced.
+func (s *Server) addUserInfo(ctx context.Context, p *oidcProvider, token *oauth2.Token, subject string, claims map[string]any) error {
+	missing := missingClaims(p.config, claims)
+	addressMissing := lacks(claims, "email") || lacks(claims, "email_verified")
+	if p.userInfo == nil || (len(missing) == 0 && !addressMissing) {
+		return nil
+	}
+	found, err := p.fetchUserInfo(ctx, token, subject)
+	if err != nil {
+		if decidesByMissing(p.config, claims, addressMissing) {
+			return err
+		}
+		s.log.Warn("the provider's userinfo cannot be read; signing in without it", "provider", p.config.ID, "error", err)
+		return nil
+	}
+	for _, name := range missing {
+		if value, ok := found[name]; ok {
+			claims[name] = value
+		}
+	}
+	if addressMissing && !lacks(found, "email") {
+		// the two belong together: email_verified says nothing about an address from elsewhere
+		claims["email"], claims["email_verified"] = found["email"], found["email_verified"]
+	}
+	return nil
+}
+
+func (p *oidcProvider) fetchUserInfo(ctx context.Context, token *oauth2.Token, subject string) (map[string]any, error) {
+	info, err := p.userInfo(oidc.ClientContext(ctx, oidcClient), oauth2.StaticTokenSource(token))
+	if err != nil {
+		return nil, fmt.Errorf("userinfo: %w", err)
+	}
+	if info.Subject != subject {
+		return nil, errors.New("userinfo is about someone else")
+	}
+	var claims map[string]any
+	if err := info.Claims(&claims); err != nil {
+		return nil, fmt.Errorf("userinfo: %w", err)
+	}
+	return claims, nil
+}
+
+func lacks(claims map[string]any, name string) bool {
+	return claims[name] == nil
+}
+
+func missingClaims(p config.OIDCProvider, claims map[string]any) []string {
+	var missing []string
+	for _, name := range append([]string{"preferred_username"}, decidingClaims(p)...) {
+		if lacks(claims, name) {
+			missing = append(missing, name)
+		}
+	}
+	return missing
+}
+
+func decidingClaims(p config.OIDCProvider) []string {
+	var names []string
+	for _, claim := range []*config.Claim{p.RequiredClaim, p.AdminClaim} {
+		if claim != nil {
+			names = append(names, claim.Name)
+		}
+	}
+	if p.QuotaClaim != "" {
+		names = append(names, p.QuotaClaim)
+	}
+	return names
+}
+
+// decidesByMissing tells whether a claim that could not be read decides about access, the role or the quota.
+// Signing in without it would take an administrator's role away because the provider had a hiccup.
+func decidesByMissing(p config.OIDCProvider, claims map[string]any, addressMissing bool) bool {
+	if addressMissing && len(p.AllowedDomains) > 0 {
+		return true
+	}
+	for _, name := range decidingClaims(p) {
+		if lacks(claims, name) {
+			return true
+		}
+	}
+	return false
+}
