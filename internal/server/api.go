@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/BrainSpace-app/BrainSpace-Server/internal/store"
+	"time"
 )
 
 // The API the apps sync through. Everything a document holds is encrypted by the apps: updates, snapshots, images
@@ -261,10 +262,20 @@ func storageFull(w http.ResponseWriter) {
 	fail(w, http.StatusInsufficientStorage, "the storage of this document's owner is full")
 }
 
-func (s *Server) changed(r *http.Request, doc *store.Doc) {
-	if ids, err := s.store.MemberIDs(r.Context(), doc); err == nil {
-		s.hub.tell(ids, doc.ID)
+// changed tells the document's members, and those who were members until now, that something about it changed.
+func (s *Server) changed(ctx context.Context, doc *store.Doc, former ...int64) {
+	s.hub.tell(append(s.membersToTell(ctx, doc), former...), doc.ID)
+}
+
+// membersToTell reads the members also when the request that made the change was cancelled meanwhile.
+func (s *Server) membersToTell(ctx context.Context, doc *store.Doc) []int64 {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	ids, err := s.store.MemberIDs(ctx, doc)
+	if err != nil {
+		s.log.Error("the members of a changed document are not told", "doc", doc.ID, "err", err)
 	}
+	return ids
 }
 
 func (s *Server) listDocs(w http.ResponseWriter, r *http.Request, user *store.User) {
@@ -345,7 +356,8 @@ func (s *Server) postUpdate(w http.ResponseWriter, r *http.Request, user *store.
 		return
 	}
 	allowance.keep()
-	s.changed(r, doc)
+	session, _ := r.Context().Value(sessionKey{}).(string)
+	s.hub.updated(s.membersToTell(r.Context(), doc), doc.ID, session, seq, data)
 	writeJSON(w, http.StatusOK, map[string]int64{"seq": seq})
 }
 
@@ -441,7 +453,7 @@ func (s *Server) deleteUpdate(w http.ResponseWriter, r *http.Request, user *stor
 		s.failStore(w, err)
 		return
 	}
-	s.changed(r, doc)
+	s.changed(r.Context(), doc)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -846,7 +858,7 @@ func (s *Server) putDocKey(w http.ResponseWriter, r *http.Request, user *store.U
 		s.failStore(w, err)
 		return
 	}
-	s.changed(r, doc)
+	s.changed(r.Context(), doc)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -1043,7 +1055,7 @@ func (s *Server) putMember(w http.ResponseWriter, r *http.Request, user *store.U
 	} else {
 		s.auditInfo(r.Context(), "role changed", "owner", user.Name, "doc", doc.ID, "member", other.Name, "role", body.Role)
 	}
-	s.hub.tell([]int64{other.ID}, doc.ID)
+	s.changed(r.Context(), doc)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -1086,7 +1098,7 @@ func (s *Server) endSharing(ctx context.Context, doc *store.Doc, caller *store.U
 		return err
 	}
 	s.auditInfo(ctx, "sharing ended", "doc", doc.ID, "owner", doc.Owner, "member", other.Name, "by", caller.Name)
-	s.hub.tell([]int64{other.ID}, doc.ID)
+	s.changed(ctx, doc, other.ID)
 	s.hub.invited(other.ID) // an open offer to take the deck over may have ended with it
 	return nil
 }
@@ -1128,7 +1140,7 @@ func (s *Server) invite(w http.ResponseWriter, r *http.Request, user *store.User
 		return
 	}
 	if !invited {
-		s.hub.tell([]int64{other.ID}, doc.ID)
+		s.changed(r.Context(), doc)
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
@@ -1200,7 +1212,7 @@ func (s *Server) acceptInvitation(w http.ResponseWriter, r *http.Request, user *
 		return
 	}
 	if doc, err := s.store.Doc(r.Context(), user.ID, i.DocID); err == nil {
-		s.changed(r, doc)
+		s.changed(r.Context(), doc)
 	}
 	if i.Role == "owner" {
 		s.auditInfo(r.Context(), "ownership transferred", "doc", i.DocID, "from", i.Owner, "to", user.Name)

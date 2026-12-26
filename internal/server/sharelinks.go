@@ -236,7 +236,7 @@ func (s *Server) joinLink(w http.ResponseWriter, r *http.Request, user *store.Us
 	}
 	if joined {
 		s.auditInfo(r.Context(), "joined through a share link", "doc", link.Doc.ID, "owner", link.Doc.Owner, "member", user.Name, "role", link.MemberRole, "link", id)
-		s.changed(r, &link.Doc)
+		s.changed(r.Context(), &link.Doc)
 		s.hub.invited(user.ID) // an open invitation to the document ended with it
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"doc": link.Doc.ID, "owner": link.Doc.Owner, "role": link.MemberRole})

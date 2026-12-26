@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"time"
 
@@ -419,13 +420,14 @@ func (s *Server) deleteDueAccounts(ctx context.Context) {
 		return
 	}
 	for _, user := range due {
+		joined := s.docsOfOthers(ctx, user)
 		docs, err := removeAccount(ctx, s.store, s.cfg.DataDir, func() ([]store.DeletedDoc, error) {
 			return s.store.DeleteDueUser(ctx, user.ID, time.Now())
 		})
 		if errors.Is(err, store.ErrNotFound) {
 			continue // kept or deleted meanwhile
 		}
-		if err := s.deleted(ctx, user, docs, err); err != nil {
+		if err := s.deleted(ctx, user, joined, docs, err); err != nil {
 			s.log.Error("an account due for deletion was not deleted; trying again later", "user", user.Name, "err", err)
 			continue
 		}
@@ -437,12 +439,23 @@ func (s *Server) deleteDueAccounts(ctx context.Context) {
 // decks, and tells their apps; the account's sign-ins end with its row (ON DELETE CASCADE). Images left on disk do
 // not fail it, since the account is gone by then: they stay noted in the database and are removed later.
 func (s *Server) deleteTheAccount(ctx context.Context, user *store.User) error {
+	joined := s.docsOfOthers(ctx, user)
 	docs, err := DeleteAccount(ctx, s.store, s.cfg.DataDir, user.ID)
-	return s.deleted(ctx, user, docs, err)
+	return s.deleted(ctx, user, joined, docs, err)
 }
 
-// deleted tells the members of the deleted account's documents that they are gone, and logs images left on the disk.
-func (s *Server) deleted(ctx context.Context, user *store.User, docs []store.DeletedDoc, err error) error {
+// docsOfOthers lists the documents of others that the user is a member of.
+func (s *Server) docsOfOthers(ctx context.Context, user *store.User) []*store.Doc {
+	docs, err := s.store.Docs(ctx, user.ID)
+	if err != nil {
+		s.log.Error("the members of a deleted account's shared documents are not told", "user", user.Name, "err", err)
+	}
+	return slices.DeleteFunc(docs, func(doc *store.Doc) bool { return doc.Role == "owner" })
+}
+
+// deleted tells the members of the deleted account's documents that they are gone, and those of the documents it had
+// joined that it left, and logs images left on the disk.
+func (s *Server) deleted(ctx context.Context, user *store.User, joined []*store.Doc, docs []store.DeletedDoc, err error) error {
 	if docs == nil && err != nil {
 		return err
 	}
@@ -454,6 +467,9 @@ func (s *Server) deleted(ctx context.Context, user *store.User, docs []store.Del
 		for _, id := range d.Invited {
 			s.hub.invited(id)
 		}
+	}
+	for _, doc := range joined {
+		s.changed(ctx, doc)
 	}
 	if err != nil {
 		s.log.Error("images of a deleted account are left on the disk; they are noted in media_cleanup and removed later",
