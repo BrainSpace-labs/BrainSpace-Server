@@ -271,7 +271,7 @@ func (s *Server) cors(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE")
-	h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, If-Match, X-Link-Proof")
+	h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, If-Match, X-Link-Proof, X-Socket")
 	h.Set("Access-Control-Max-Age", "600")
 	w.WriteHeader(http.StatusNoContent)
 	return true
@@ -594,28 +594,27 @@ func (s *Server) sessionActive(r *http.Request) bool {
 // --- telling apps that a document changed ---
 
 // event is what an app's event stream gets: its kind names the SSE event, data is one line. The socket sends the other
-// fields: the update itself, unless it is large, and nothing to the sign-in that made it.
+// fields: the update itself, unless it is large, and nothing to the socket of the app that made it.
 type event struct {
-	kind    string
-	data    string
-	doc     string
-	from    string
-	bytes   []byte
-	seq     int64
-	session string
+	kind   string
+	data   string
+	doc    string
+	from   string
+	bytes  []byte
+	seq    int64
+	socket string
 }
 
 // streamBuffer is how many events wait for a slow event stream before more are dropped.
 const streamBuffer = 16
 
-// listener is one open event stream or socket. A socket names its sign-in and the shared spaces it follows; it is told
-// when events were dropped, as it does not sync everything regularly.
+// listener is one open event stream or socket. A socket has an id and the shared spaces it follows; it is told when
+// events were dropped, as it does not sync everything regularly.
 type listener struct {
-	events   chan event
-	isSocket bool
-	session  string
-	behind   chan struct{}
-	watched  atomic.Pointer[map[string]bool]
+	events  chan event
+	socket  string
+	behind  chan struct{}
+	watched atomic.Pointer[map[string]bool]
 }
 
 func (l *listener) watch(docs []string) {
@@ -627,10 +626,10 @@ func (l *listener) watch(docs []string) {
 }
 
 func (l *listener) wants(e event) bool {
-	if !l.isSocket || e.doc == "" || e.kind == "doc" && e.seq == 0 {
+	if l.socket == "" || e.doc == "" || e.kind == "doc" && e.seq == 0 {
 		return true
 	}
-	if e.session != "" && e.session == l.session {
+	if e.socket == l.socket {
 		return false
 	}
 	watched := l.watched.Load()
@@ -649,8 +648,8 @@ func (h *hub) listen(userID int64) (chan event, func()) {
 	return l.events, h.add(userID, l)
 }
 
-func (h *hub) follow(userID int64, session string) (*listener, func()) {
-	l := &listener{events: make(chan event, 4*streamBuffer), isSocket: true, session: session, behind: make(chan struct{}, 1)}
+func (h *hub) follow(userID int64, socket string) (*listener, func()) {
+	l := &listener{events: make(chan event, 4*streamBuffer), socket: socket, behind: make(chan struct{}, 1)}
 	return l, h.add(userID, l)
 }
 
@@ -673,32 +672,28 @@ func (h *hub) add(userID int64, l *listener) func() {
 
 // tell tells the users' apps that the document changed. A listener that is behind misses nothing: it syncs anyway.
 func (h *hub) tell(userIDs []int64, docID string) {
-	h.send(userIDs, event{kind: "doc", data: docID, doc: docID}, 0)
+	h.send(userIDs, event{kind: "doc", data: docID, doc: docID})
 }
 
 // updated is tell for a new update, which a socket gets with its number and, unless it is large, its bytes.
-func (h *hub) updated(userIDs []int64, docID, session string, seq int64, data []byte) {
+func (h *hub) updated(userIDs []int64, docID, socket string, seq int64, data []byte) {
 	if len(data) > maxPushedBytes {
 		data = nil
 	}
-	h.send(userIDs, event{kind: "doc", data: docID, doc: docID, seq: seq, bytes: data, session: session}, 0)
+	h.send(userIDs, event{kind: "doc", data: docID, doc: docID, seq: seq, bytes: data, socket: socket})
 }
 
 // invited tells the user's apps that their invitations changed.
-func (h *hub) invited(userID int64) { h.send([]int64{userID}, event{kind: "invitations", data: ""}, 0) }
+func (h *hub) invited(userID int64) { h.send([]int64{userID}, event{kind: "invitations", data: ""}) }
 
-// relay passes presence on only to streams with half their buffer free, so presence never crowds out a doc event,
+// send passes presence on only to listeners with half their buffer free, so presence never crowds out a doc event,
 // which an app needs to sync soon.
-func (h *hub) relay(userIDs []int64, e event) {
-	h.send(userIDs, e, streamBuffer/2)
-}
-
-func (h *hub) send(userIDs []int64, e event, keepFree int) {
+func (h *hub) send(userIDs []int64, e event) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for _, id := range userIDs {
 		for l := range h.listeners[id] {
-			if !l.wants(e) || keepFree > 0 && cap(l.events)-len(l.events) <= keepFree {
+			if !l.wants(e) || e.kind == "presence" && len(l.events) >= cap(l.events)/2 {
 				continue
 			}
 			select {

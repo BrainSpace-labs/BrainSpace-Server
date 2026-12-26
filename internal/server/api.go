@@ -356,8 +356,7 @@ func (s *Server) postUpdate(w http.ResponseWriter, r *http.Request, user *store.
 		return
 	}
 	allowance.keep()
-	session, _ := r.Context().Value(sessionKey{}).(string)
-	s.hub.updated(s.membersToTell(r.Context(), doc), doc.ID, session, seq, data)
+	s.hub.updated(s.membersToTell(r.Context(), doc), doc.ID, r.Header.Get("X-Socket"), seq, data)
 	writeJSON(w, http.StatusOK, map[string]int64{"seq": seq})
 }
 

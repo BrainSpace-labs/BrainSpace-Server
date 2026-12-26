@@ -21,6 +21,7 @@ const (
 	socketPresence    = 3
 	socketInvitations = 4
 	socketBehind      = 5
+	socketWatching    = 6
 
 	socketWatch       = 1
 	socketSayPresence = 2
@@ -47,7 +48,8 @@ func (s *Server) socket(w http.ResponseWriter, r *http.Request, user *store.User
 	defer conn.CloseNow()
 	conn.SetReadLimit(maxSocketBytes)
 	session, _ := r.Context().Value(sessionKey{}).(string)
-	l, stop := s.hub.follow(user.ID, session)
+	id := randomToken()
+	l, stop := s.hub.follow(user.ID, id)
 	defer stop()
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
@@ -57,7 +59,7 @@ func (s *Server) socket(w http.ResponseWriter, r *http.Request, user *store.User
 	}()
 	ping := time.NewTicker(s.pingEvery)
 	defer ping.Stop()
-	if writeSocket(ctx, conn, []byte{socketAlive}) != nil {
+	if writeSocket(ctx, conn, appendName([]byte{socketAlive}, id)) != nil {
 		return
 	}
 	missed := 0
@@ -104,10 +106,10 @@ func (s *Server) hearSocket(ctx context.Context, conn *websocket.Conn, user *sto
 		}
 		switch message[0] {
 		case socketWatch:
-			if docs, ok := readNames(message[1:]); ok {
+			if number, docs, ok := readWatch(message[1:]); ok {
 				l.watch(docs)
 				// tells the app that it misses nothing of these from here on, so that it can read what it lacks
-				if writeSocket(ctx, conn, []byte{socketAlive}) != nil {
+				if writeSocket(ctx, conn, binary.AppendUvarint([]byte{socketWatching}, number)) != nil {
 					return
 				}
 			}
@@ -134,7 +136,7 @@ func (s *Server) sayPresence(ctx context.Context, user *store.User, id string, d
 		return
 	}
 	if ids, err := s.store.MemberIDs(ctx, doc); err == nil {
-		s.hub.relay(othersThan(user.ID, ids), presenceEvent(doc.ID, user.Name, data))
+		s.hub.send(othersThan(user.ID, ids), presenceEvent(doc.ID, user.Name, data))
 	}
 }
 
@@ -173,6 +175,15 @@ func cutName(data []byte) (name string, rest []byte, ok bool) {
 	}
 	data = data[n:]
 	return string(data[:size]), data[size:], true
+}
+
+func readWatch(data []byte) (number uint64, docs []string, ok bool) {
+	number, n := binary.Uvarint(data)
+	if n <= 0 {
+		return 0, nil, false
+	}
+	docs, ok = readNames(data[n:])
+	return number, docs, ok
 }
 
 func readNames(data []byte) ([]string, bool) {

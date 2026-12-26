@@ -49,7 +49,7 @@ func (s *Server) postPresence(w http.ResponseWriter, r *http.Request, user *stor
 		s.failStore(w, err)
 		return
 	}
-	s.hub.relay(othersThan(user.ID, ids), presenceEvent(doc.ID, user.Name, data))
+	s.hub.send(othersThan(user.ID, ids), presenceEvent(doc.ID, user.Name, data))
 	w.WriteHeader(http.StatusNoContent)
 }
 
