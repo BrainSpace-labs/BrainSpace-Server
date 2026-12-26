@@ -1324,7 +1324,8 @@ func allowed(p config.OIDCProvider, email string, claims map[string]any) string 
 	return ""
 }
 
-// claimHas tells whether a claim is the value, or a list that holds it.
+// claimHas tells whether a claim is the value, a list that holds it, or Zitadel's object of roles, which has the value
+// as the name of an object with the organizations that grant the role.
 func claimHas(claim any, value string) bool {
 	switch v := claim.(type) {
 	case string:
@@ -1337,6 +1338,9 @@ func claimHas(claim any, value string) bool {
 				return true
 			}
 		}
+	case map[string]any:
+		organizations, _ := v[value].(map[string]any)
+		return len(organizations) > 0
 	}
 	return false
 }
