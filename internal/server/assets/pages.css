@@ -20,6 +20,8 @@ main { width: 100%; max-width: 25rem; }
 .body > :last-child { margin-bottom: 0; }
 .hint { color: var(--muted); font-weight: 400; }
 .row { display: flex; justify-content: space-between; align-items: center; gap: 0.8rem; flex-wrap: wrap; }
+.steps { padding-left: 1.2rem; display: grid; gap: 0.6667rem; }
+.address { overflow-wrap: anywhere; user-select: all; }
 .docid { overflow-wrap: anywhere; font-family: ui-monospace, monospace; font-size: 0.82rem; }
 [data-slot='alert'] { --spacing: 0.25rem; }
 [data-slot='alert-description'] p, [data-slot='alert-description'] ul { margin: 0; }

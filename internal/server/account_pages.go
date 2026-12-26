@@ -92,8 +92,8 @@ var _ = must(pages.Parse(`
 <section {{card "" "section"}}>
 <div {{card "content" "sectionContent"}}>
 {{range .Sizes}}<div class="setting entry">
-  <span class="mark">{{icon "layers"}}</span>
-  <div class="label"><p class="docid">{{.ID}}</p></div>
+  <span class="mark">{{if .Space}}{{icon "users"}}{{else}}{{icon "layers"}}{{end}}</span>
+  <div class="label"><p class="docid">{{.ID}}</p>{{if .Space}}<p class="description">shared space</p>{{end}}</div>
   <div class="controls"><span class="muted small">{{.Size}}</span></div>
 </div>
 {{else}}<div class="empty"><span class="mark">{{icon "layers"}}</span><p>No decks of your own yet</p><p class="description">They appear here after the first sync.</p></div>{{end}}
@@ -107,12 +107,12 @@ var _ = must(pages.Parse(`
 <section {{card "" "section"}}>
 <div {{card "content" "sectionContent"}}>
 {{range $deck := .Decks}}<div class="setting entry">
-  <span class="mark">{{icon "layers"}}</span>
-  <div class="label"><p class="docid">{{$deck.ID}}</p><p class="description">{{if $deck.Owned}}your own{{else}}by {{$deck.Owner}} · your role: {{$deck.Role}}{{end}}</p></div>
+  <span class="mark">{{if $deck.Space}}{{icon "users"}}{{else}}{{icon "layers"}}{{end}}</span>
+  <div class="label"><p class="docid">{{$deck.ID}}</p><p class="description">{{if $deck.Space}}shared space · {{end}}{{if $deck.Owned}}your own{{else}}by {{$deck.Owner}} · your role: {{$deck.Role}}{{end}}</p></div>
   {{if not $deck.Owned}}<form method="post" action="/account/decks/leave" class="controls">
     <input type="hidden" name="csrf" value="{{$.CSRF}}">
     <input type="hidden" name="doc" value="{{$deck.ID}}">
-    <button {{button "outline" "default"}}>Leave this deck</button>
+    <button {{button "outline" "default"}}>Leave this {{if $deck.Space}}space{{else}}deck{{end}}</button>
   </form>{{end}}
   {{if gt (len $deck.Members) 1}}<div class="members">
   {{range $m := $deck.Members}}<div class="row"><span>{{$m.Name}}{{if $m.Invited}} <span {{badge "outline"}}>invited</span>{{end}}</span><span {{badge "secondary"}}>{{$m.Role}}</span>
@@ -147,12 +147,13 @@ type identityRow struct {
 // sizeRow is one of the account's own decks on the storage page.
 type sizeRow struct {
 	ID, Size string
+	Space    bool
 }
 
 // deckRow is one document on the shared decks page.
 type deckRow struct {
 	ID, Owner, Role string
-	Owned           bool
+	Owned, Space    bool
 	Members         []memberRow
 }
 
@@ -384,7 +385,7 @@ func (s *Server) storagePage(w http.ResponseWriter, r *http.Request, status int,
 	}
 	rows := []sizeRow{}
 	for _, d := range sizes {
-		rows = append(rows, sizeRow{ID: d.ID, Size: humanBytes(d.Bytes)})
+		rows = append(rows, sizeRow{ID: d.ID, Size: humanBytes(d.Bytes), Space: isSpace(d.ID)})
 	}
 	s.page(w, status, "storage", pageData{Title: "Storage", Nav: "storage", Name: user.Name, Avatar: avatarOf(user), Lead: "The space used by your own decks. The server sees ids and sizes only.", CSRF: csrfToken(cookie),
 		Usage: usageOf(used, s.quotaOf(own)), Sizes: rows, Error: problem, IsAdmin: user.Role == store.RoleAdmin})
@@ -431,7 +432,7 @@ func (s *Server) decksPage(w http.ResponseWriter, r *http.Request, status int, u
 	}
 	rows := []deckRow{}
 	for _, d := range docs {
-		row := deckRow{ID: d.ID, Owner: d.Owner, Role: d.Role, Owned: d.Role == "owner"}
+		row := deckRow{ID: d.ID, Owner: d.Owner, Role: d.Role, Owned: d.Role == "owner", Space: isSpace(d.ID)}
 		members, err := s.store.Members(r.Context(), d)
 		if err != nil {
 			s.failStore(w, err)

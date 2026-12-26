@@ -31,8 +31,14 @@ components:
       name: doc
       in: path
       required: true
-      description: A document id, `user` or `d-<uid of a top-level deck>`. Each user has their own documents of an id, plus the ones shared with them.
-      schema: { type: string, pattern: "^(user|d-[0-9a-f-]{8,64})$" }
+      description: "A document id: `user`, `d-<uid of a top-level deck>` or, with the feature `shared-spaces`, `s-<uuid>` for a shared space. Each user has their own documents of an id, plus the ones shared with them."
+      schema: { type: string, pattern: "^(user|[ds]-[0-9a-f-]{8,64})$" }
+    link:
+      name: id
+      in: path
+      required: true
+      description: The id of a share link, the part of `<PUBLIC_URL>/join/<id>#<secret>` before the `#`.
+      schema: { type: string, pattern: "^[0-9a-f]{32}$" }
   schemas:
     Error:
       type: object
@@ -48,12 +54,36 @@ components:
     Role:
       type: string
       enum: [owner, write, read]
+    MemberProof:
+      type: string
+      pattern: "^[A-Za-z0-9_-]{16,128}$"
+      description: |
+        Made by an app with a key of the document over the document, the member's name and their public key. This
+        server cannot check it.
     WrappedKey:
       type: object
       properties:
         id: { type: string, pattern: "^[0-9a-f]{8,64}$" }
         wrapped: { type: string, contentEncoding: base64, description: The document key, encrypted for one member. }
+    ShareLink:
+      type: object
+      properties:
+        id: { type: string }
+        role: { enum: [read, write] }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: [string, "null"], format: date-time, description: null for never. }
+        usesLeft: { type: [integer, "null"], description: "How many more people can join, 0 when it is used up, null for any number." }
   responses:
+    LinkGone:
+      description: |
+        The link does not let the caller in. The answer is the same, whatever the reason: there is no such link, the
+        proof is wrong or missing, the link was revoked, has expired or is used up, the owner's account is disabled,
+        or the owner and the caller blocked one another.
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    TooManyLinksTried:
+      description: The account opened too many links that do not work within a minute (`RATE_LIMIT` per account); `Retry-After` says in how many seconds to try again.
+      headers: { Retry-After: { schema: { type: integer } } }
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     NotFound:
       description: There is no such document, user or image, or it is not the caller's to see.
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
@@ -71,7 +101,7 @@ components:
       description: The body did not arrive in time (see the self-hosting guide); sending it again may work.
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     TooManyLookups:
-      description: "The account named too many other users within a minute (RATE_LIMIT per account); Retry-After tells when to try again."
+      description: "The account named too many other users within a minute (RATE_LIMIT per account); Retry-After tells when to try again. Someone the account shares a document with, or invited to one of its own, does not count."
       headers: { Retry-After: { schema: { type: integer } } }
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 paths:
@@ -258,7 +288,16 @@ paths:
                       deleted for good, during which its owner keeps it on the account page.
                       `invitation-name`: an invitation may carry the deck's name wrapped for the invited user's
                       public key, which `GET /api/v1/invitations` hands back.
-                    examples: [[share, events, snapshot-owner, oidc-pkce, logout-all, clients, events-ticket, presence, account, sessions, collab, write-limits, login-hint, oidc-available, identities, roles, transfer-ownership, backchannel-logout, account-data, registration-mode, display-name, deletion-delay, invitation-name, web]]
+                      `shared-spaces`: documents named `s-<uuid>`, which hold a whole space, are accepted wherever
+                      `d-<uuid>` is. An app that does not know them ignores them in `/api/v1/docs`.
+                      `share-links`: links that make whoever has them a member (`/api/v1/docs/{doc}/links`,
+                      `/api/v1/links/{id}`) and the page `/join/{id}` for a browser.
+                      `member-proof`: a member carries a proof their app made while joining through a share link, or
+                      the owner's app (`PUT /api/v1/docs/{doc}/members/{name}/proof`), which the owner's app reads
+                      with the members. It is made with a key of the document, so this server can neither make nor
+                      check one: the app gives new keys only to members whose proof is right.
+                      `doc-delete`: the owner of a shared space deletes its document (`DELETE /api/v1/docs/{doc}`).
+                    examples: [[share, events, snapshot-owner, oidc-pkce, logout-all, clients, events-ticket, presence, account, sessions, collab, write-limits, login-hint, oidc-available, identities, roles, transfer-ownership, backchannel-logout, account-data, registration-mode, display-name, deletion-delay, invitation-name, shared-spaces, share-links, member-proof, doc-delete, web]]
                   maxUploadBytes: { type: integer }
                   accountDeletionDays:
                     type: integer
@@ -359,7 +398,8 @@ paths:
         A zip archive, still end-to-end encrypted: `account.json` names the account, its linked provider identities
         and its sign-ins, and every document the account has (its own and those shared with it) has a folder of its
         own with its updates, the keys wrapped for the account and its images exactly as the server stores them,
-        plus a `doc.json` that says what each file is. The account page at `/account` serves the same download at
+        plus a `doc.json` that says what each file is. A document the account owns also has its share links, with their
+        sealed data. The account page at `/account` serves the same download at
         `/account/export` to a browser session.
       responses:
         "200":
@@ -591,6 +631,21 @@ paths:
                     role: { $ref: "#/components/schemas/Role" }
                     owner: { type: string }
                     seq: { type: integer, description: The number of the document's last update. }
+  /api/v1/docs/{doc}:
+    parameters:
+      - { $ref: "#/components/parameters/doc" }
+    delete:
+      summary: Delete a shared space for everyone (feature `doc-delete`, owner only)
+      description: |
+        Only for a document named `s-<uuid>`. Its updates, images, keys, links, invitations and memberships are gone
+        for good and count for nobody's storage. The apps of the owner and the members get `event: doc`, find the
+        document gone and keep what they have as an ordinary space; the apps of the people invited get
+        `event: invitations`. The app calls this once everything in the space is in the owner's own documents. The id
+        does not come back: a late upload to it from the owner or a member gets 404.
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { description: The caller has no such document. }
   /api/v1/docs/{doc}/updates:
     parameters:
       - { $ref: "#/components/parameters/doc" }
@@ -609,6 +664,7 @@ paths:
       responses:
         "200": { description: The update's number, content: { application/json: { schema: { type: object, properties: { seq: { type: integer } } } } } }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { description: The shared space was deleted or the caller is no longer a member; it is not created again. }
         "408": { $ref: "#/components/responses/TooSlow" }
         "413": { description: Larger than the server allows for one upload. }
         "429": { $ref: "#/components/responses/TooManyWrites" }
@@ -716,7 +772,7 @@ paths:
       - { name: key, in: path, required: true, schema: { type: string, pattern: "^[0-9a-f]{8,64}$" } }
     put:
       summary: Store a key of the document, wrapped for members
-      description: The body maps user names to the wrapped key (base64). A member stores their own copy; only the owner stores copies for others, e.g. a new key after ending a share.
+      description: "The body maps user names to the wrapped key (base64). A member stores their own copy; only the owner stores copies for others, e.g. a new key after ending a share. A key the owner did not have yet deletes the document's share links, which lack it (feature `share-links`): make new ones after it."
       requestBody: { content: { application/json: { schema: { type: object, additionalProperties: { type: string } } } } }
       responses:
         "204": { description: Stored }
@@ -727,7 +783,7 @@ paths:
     get:
       summary: Who has the document
       responses:
-        "200": { description: "The owner first, then members, and for the owner the people invited who have not answered.", content: { application/json: { schema: { type: array, items: { type: object, properties: { name: { type: string }, role: { $ref: "#/components/schemas/Role" }, state: { enum: [member, invited], description: With `collab`. } } } } } } }
+        "200": { description: "The owner first, then members, and for the owner the people invited who have not answered.", content: { application/json: { schema: { type: array, items: { type: object, properties: { name: { type: string }, role: { $ref: "#/components/schemas/Role" }, state: { enum: [member, invited], description: With `collab`. }, proof: { type: string, description: "For the owner only: the member's proof, missing when there is none (feature `member-proof`)." } } } } } } }
   /api/v1/docs/{doc}/members/{name}:
     parameters:
       - { $ref: "#/components/parameters/doc" }
@@ -739,6 +795,8 @@ paths:
         `/api/v1/invitations` and get neither its updates nor its keys until they accept. Without it the user becomes a
         member at once, as apps without `collab` expect, unless the server is set up with `INVITATIONS=required`:
         then every new member is invited. For a member, the request changes the role and adds keys either way.
+        When a member's role changes from `write` to `read`, the document's share links with the role `write` are
+        deleted, so they cannot take it back by leaving and joining again (feature `share-links`).
         Changing the role of a pending invitation does not count against `INVITE_LIMIT`.
       parameters:
         - { name: invite, in: query, required: false, schema: { enum: ["1"] } }
@@ -766,10 +824,36 @@ paths:
         "429": { description: "Too many lookups (see TooManyLookups), or too many invitations this hour (`INVITE_LIMIT`). `Retry-After` says when to try again." }
     delete:
       summary: End sharing with a user, or take an invitation back; a member can leave by naming themselves
+      description: |
+        When the owner removes a member, all share links of the document are deleted with them, because the removed
+        person may know them (feature `share-links`). A member who leaves deletes no links.
       responses:
         "204": { description: Ended }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { description: "The document, no such user, or the user is not a member.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "429": { $ref: "#/components/responses/TooManyLookups" }
+  /api/v1/docs/{doc}/members/{name}/proof:
+    parameters:
+      - { $ref: "#/components/parameters/doc" }
+      - { name: name, in: path, required: true, schema: { type: string } }
+    put:
+      summary: Store the proof of a member or of someone invited (feature `member-proof`, owner only)
+      description: |
+        Replaces the proof from before. An invitation's proof stays with the member who accepts it. The server stores
+        it as it is; the owner's app makes one after it gave the document a new key.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [proof]
+              properties:
+                proof: { $ref: "#/components/schemas/MemberProof" }
+      responses:
+        "204": { description: Stored }
+        "400": { description: The proof is not 16 to 128 characters of base64url. }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { description: "The document, or the user is neither a member nor invited.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "429": { $ref: "#/components/responses/TooManyLookups" }
   /api/v1/docs/{doc}/owner:
     parameters:
@@ -803,6 +887,128 @@ paths:
         "404": { description: "The document, or no such user, or the named user is not a member.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "409": { description: "The named user is a member without `write`, e.g. with `read`." }
         "429": { description: "Too many lookups (see TooManyLookups), or too many invitations this hour (`INVITE_LIMIT`). `Retry-After` says when to try again." }
+  /api/v1/docs/{doc}/links:
+    parameters:
+      - { $ref: "#/components/parameters/doc" }
+    get:
+      summary: The document's share links, oldest first (feature `share-links`, owner only)
+      description: Links that expired or are used up are listed until they are deleted. The server does not know the links' secrets, so only the device that made a link can show its address.
+      responses:
+        "200": { description: The links, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ShareLink" } } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/docs/{doc}/links/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/doc" }
+      - { $ref: "#/components/parameters/link" }
+    put:
+      summary: Make a share link (feature `share-links`, owner only)
+      description: |
+        The app picks the id (16 random bytes) and the secret (32 random bytes, base64url) and hands people
+        `<PUBLIC_URL>/join/<id>#<secret>`. It never sends the secret to the server. With HKDF-SHA-256 (input: the
+        secret, salt: the UTF-8 bytes of the id, 32 bytes) it derives `proof` (info `brainspace-link-proof`, written
+        as base64url) and a key (info `brainspace-link-key`), and seals the document's name and keys with that key
+        (AES-256-GCM, a 12 byte nonce in front, additional data `brainspace-link\n<doc>\n<id>`). A document has at
+        most 100 links; ones that expired or are used up make room. The sealed data counts for the owner's storage
+        until the link is deleted.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role, proofHash, data]
+              properties:
+                role: { enum: [read, write] }
+                proofHash: { type: string, pattern: "^[0-9a-f]{64}$", description: The SHA-256 of the proof's text. }
+                data: { type: string, contentEncoding: base64, description: "The sealed name and keys, 28 bytes to 64 KB." }
+                expiresAt: { type: [string, "null"], format: date-time, description: "In the future, with a time zone; null or missing for never." }
+                uses: { type: [integer, "null"], minimum: 1, description: How many people can join; null or missing for any number. }
+      responses:
+        "201": { description: Made }
+        "400": { description: "The body is not valid, or the document has 100 links that work." }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: A link of that id exists or existed. An id is never used again. }
+        "507": { description: The storage of the document's owner is full. }
+    delete:
+      summary: Revoke a share link (feature `share-links`, owner only)
+      description: Whoever joined through it stays a member.
+      responses:
+        "204": { description: Revoked }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/links/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/link" }
+    get:
+      summary: What a share link opens (feature `share-links`)
+      parameters:
+        - { name: X-Link-Proof, in: header, required: true, description: The proof derived from the link's secret. It is not logged., schema: { type: string } }
+      responses:
+        "200":
+          description: The link
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  doc: { type: string }
+                  owner: { type: string, description: The owner's user name. }
+                  role: { enum: [read, write] }
+                  expiresAt: { type: [string, "null"], format: date-time }
+                  data: { type: string, contentEncoding: base64, description: The sealed name and keys. }
+                  member: { type: boolean, description: "Whether the caller is a member already, or the owner. A member still opens a link that is used up." }
+        "404": { $ref: "#/components/responses/LinkGone" }
+        "429": { $ref: "#/components/responses/TooManyLinksTried" }
+  /api/v1/links/{id}/join:
+    parameters:
+      - { $ref: "#/components/parameters/link" }
+    post:
+      summary: Become a member through a share link (feature `share-links`)
+      description: |
+        The membership, the caller's copies of the keys and the count of uses change together or not at all. The
+        members' apps are told as for an accepted invitation (`event: doc`). An open invitation of the caller to the
+        document ends; when it offered `write`, the caller gets `write`. A member who joins again keeps their role
+        and uses nothing up, also when the link is used up by now; they get only keys they lack.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [proof, keys]
+              properties:
+                proof: { type: string }
+                keys: { type: array, items: { $ref: "#/components/schemas/WrappedKey" }, description: "The document's keys, wrapped by the app for the caller's own account. Keys the document's owner does not have are ignored." }
+                memberProof:
+                  allOf: [{ $ref: "#/components/schemas/MemberProof" }]
+                  description: The caller's proof that they had the link (feature `member-proof`). One sent when joining again replaces the one before.
+      responses:
+        "200":
+          description: Joined
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  doc: { type: string }
+                  owner: { type: string }
+                  role: { $ref: "#/components/schemas/Role" }
+        "400": { description: "The body is not valid, or the account has no keys yet (`PUT /api/v1/keys`)." }
+        "404": { $ref: "#/components/responses/LinkGone" }
+        "409": { description: "The document's newest key is not among `keys`. Or the caller has another document of the same id." }
+        "429": { $ref: "#/components/responses/TooManyLinksTried" }
+  /join/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/link" }
+    get:
+      summary: The page a share link opens in a browser (feature `share-links`)
+      security: []
+      description: |
+        Says how to join in the app, with this server's address, and how to get an account here. It has no script and
+        says nothing about whether the link works. The secret is after the `#`, which a browser does not send.
+      responses:
+        "200": { description: The page }
+        "404": { description: The address has no complete link id. }
   /api/v1/invitations:
     get:
       summary: The decks offered to the caller who has not answered yet (feature `collab`), oldest first
@@ -829,7 +1035,8 @@ paths:
       summary: Accept an invitation; the caller becomes a member with the role offered
       description: |
         An invitation with the role `owner` (feature `transfer-ownership`) transfers the document: the caller becomes
-        its owner, the old owner a member with `write`, and the document's bytes count toward the caller's storage.
+        its owner, the old owner a member with `write`, and the document's bytes count toward the caller's storage. The
+        document's share links end: they hold the old owner's keys.
       responses:
         "204": { description: Accepted; the deck's updates and keys are the caller's to read now }
         "404": { description: There is no such invitation }

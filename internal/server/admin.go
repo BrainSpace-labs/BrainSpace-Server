@@ -190,7 +190,7 @@ var _ = must(pages.Parse(`
 <div {{card "content" "body"}}>
 {{template "error" .Error}}
 <p>This deletes the account at once, with every deck it owns, and ends its sign-ins. It cannot be undone.</p>
-{{if .Shared}}<div {{alert "destructive"}}>{{icon "circle-alert"}}<div {{alertDescription}}><p>These decks of the account are shared with others and are
+{{if .Shared}}<div {{alert "destructive"}}>{{icon "circle-alert"}}<div {{alertDescription}}><p>These decks and spaces of the account are shared with others and are
 deleted for them too:</p><ul>{{range .Shared}}<li>{{.}}</li>{{end}}</ul></div></div>{{end}}
 {{if .HasPassword}}
 <form method="post" action="/admin/delete" class="form-grid">
