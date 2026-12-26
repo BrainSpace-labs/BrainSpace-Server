@@ -695,14 +695,15 @@ func TestFilesOfDeletedImagesAreRemovedLater(t *testing.T) {
 			ada.expect(204, "PUT", path, []byte("image bytes"))
 			interrupted()
 			ada.expect(204, "PUT", path, []byte("uploaded again"))
-			if err := f.srv.removeLeftImageFiles(t.Context()); err != nil {
+			if left := f.leftImageFiles(); len(left) != 0 {
+				t.Fatalf("noted although uploaded again: %+v", left)
+			}
+			// as a cleanup that listed the file before the upload
+			if err := f.srv.removeLeftImageFile(t.Context(), doc.PK, id); err != nil {
 				t.Fatal(err)
 			}
 			if got := string(ada.expect(200, "GET", path, nil)); got != "uploaded again" {
 				t.Fatalf("the image uploaded again: %q", got)
-			}
-			if left := f.leftImageFiles(); len(left) != 0 {
-				t.Fatalf("noted although uploaded again: %+v", left)
 			}
 
 			interrupted()

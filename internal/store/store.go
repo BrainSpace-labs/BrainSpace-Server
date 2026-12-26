@@ -2238,7 +2238,6 @@ func (s *Store) MediaIDs(ctx context.Context, doc *Doc) (map[string]bool, error)
 	return out, rows.Err()
 }
 
-// HasMedia tells whether the document has the image.
 func (s *Store) HasMedia(ctx context.Context, docPK int64, id string) (bool, error) {
 	return s.exists(ctx, s.db, `SELECT 1 FROM media WHERE doc_pk = ? AND id = ?`, docPK, id)
 }
@@ -2263,6 +2262,10 @@ func (s *Store) AddMedia(ctx context.Context, doc *Doc, id string, size, default
 		}
 		added = true
 		if _, err := s.exec(ctx, tx, `INSERT INTO media (doc_pk, id, bytes) VALUES (?, ?, ?)`, doc.PK, id, size); err != nil {
+			return err
+		}
+		// the file a delete left behind is this image's now
+		if _, err := s.exec(ctx, tx, `DELETE FROM media_file_cleanup WHERE doc_pk = ? AND media_id = ?`, doc.PK, id); err != nil {
 			return err
 		}
 		_, err := s.exec(ctx, tx, `UPDATE docs SET bytes = bytes + ? WHERE pk = ?`, size, doc.PK)

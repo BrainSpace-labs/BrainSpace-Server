@@ -750,7 +750,6 @@ func (s *Server) removeImageFile(ctx context.Context, docPK int64, id string) er
 	return s.store.MediaFileCleaned(ctx, docPK, id)
 }
 
-// removeLeftImageFiles tries again to remove the files of deleted images that are still on the disk.
 func (s *Server) removeLeftImageFiles(ctx context.Context) error {
 	left, err := s.store.MediaFileCleanups(ctx)
 	if err != nil {
@@ -765,11 +764,9 @@ func (s *Server) removeLeftImageFiles(ctx context.Context) error {
 
 func (s *Server) removeLeftImageFile(ctx context.Context, docPK int64, id string) error {
 	defer s.placing.lock(filepath.Join(mediaDir(s.cfg.DataDir, docPK), id))()
-	// uploaded again since the delete: the file is the new image's
-	if have, err := s.store.HasMedia(ctx, docPK, id); err != nil {
+	// uploaded again since the cleanups were listed: the file is the new image's
+	if have, err := s.store.HasMedia(ctx, docPK, id); err != nil || have {
 		return err
-	} else if have {
-		return s.store.MediaFileCleaned(ctx, docPK, id)
 	}
 	return s.removeImageFile(ctx, docPK, id)
 }
