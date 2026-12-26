@@ -177,7 +177,7 @@ var _ = must(pages.Parse(`
 <p class="small">{{range .Details}}<span class="detail"><span class="muted">{{.Key}}</span> {{.Value}}</span> {{end}}</p></div></li>{{end}}
 </ol>
 {{else}}<p class="muted small note">No events{{if .Before}} older than these{{end}}.</p>{{end}}
-{{if or .Before .Older}}<p class="row small pager">{{if .Before}}<a class="go" href="/admin{{$.Admin.SortQuery "?"}}#audit">{{icon "arrow-left"}}Newest</a>{{else}}<span></span>{{end}}{{if .Older}}<a class="go" href="/admin?before={{.Older}}{{$.Admin.SortQuery "&"}}#audit">Older{{icon "arrow-right"}}</a>{{end}}</p>{{end}}
+{{if or .Before .Older}}<p class="row small pager">{{if .Before}}<a class="go" href="/admin{{$.Admin.SortQuery "?"}}#audit">{{icon "arrow-left"}}Newest</a>{{else}}<span></span>{{end}}{{if .Older}}<a class="go" href="/admin?before={{.Older}}&amp;sort={{$.Admin.Sort}}#audit">Older{{icon "arrow-right"}}</a>{{end}}</p>{{end}}
 {{else}}<p class="muted small note">AUDIT_DAYS is 0: events go to stdout only and are not kept here.</p>{{end}}
 </div>{{end}}
 </section>

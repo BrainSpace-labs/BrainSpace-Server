@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"html"
 	"log/slog"
 	"regexp"
 	"strconv"
@@ -132,17 +133,27 @@ func TestTheAdminPageListsTheAuditLog(t *testing.T) {
 			if strings.Contains(page, ">event 5<") || strings.Contains(page, ">Newest<") {
 				t.Errorf("the newest page goes too far back\n%s", page)
 			}
-			older := regexp.MustCompile(`href="(/admin\?before=\d+)#audit">Older`).FindStringSubmatch(page)
-			if older == nil {
-				t.Fatalf("no link to older events\n%s", page)
+			_, byName := get(t, window, f.server.URL+"/admin?sort=name")
+			status, sorted := get(t, window, f.server.URL+olderLink(t, byName))
+			if status != 200 || !strings.Contains(sorted, ">event 0<") || strings.Contains(sorted, ">event 54<") || !strings.Contains(sorted, `class="on" aria-current="true">Name<`) {
+				t.Fatalf("the older page with the accounts by name: %d\n%s", status, sorted)
 			}
-			status, page := get(t, window, f.server.URL+older[1])
+			status, page = get(t, window, f.server.URL+olderLink(t, page))
 			if status != 200 || !strings.Contains(page, `class="warning">event 0<`) || !strings.Contains(page, ">event 5<") ||
 				strings.Contains(page, ">event 6<") || !strings.Contains(page, ">Newest<") || strings.Contains(page, ">Older<") {
 				t.Fatalf("the older page: %d\n%s", status, page)
 			}
 		})
 	}
+}
+
+func olderLink(t *testing.T, page string) string {
+	t.Helper()
+	link := regexp.MustCompile(`href="(/admin\?[^"#]*before=[^"#]+)#audit">Older`).FindStringSubmatch(page)
+	if link == nil {
+		t.Fatalf("no link to older events\n%s", page)
+	}
+	return html.UnescapeString(link[1])
 }
 
 func TestTheAdminPageSaysWhenNoAuditEventsAreKept(t *testing.T) {
