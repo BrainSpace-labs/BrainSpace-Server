@@ -163,6 +163,25 @@ func TestNamesOfAnUnexpectedTypeCountAsMissing(t *testing.T) {
 	}
 }
 
+func TestAnExistingAccountNeedsNoNamesFromUserInfo(t *testing.T) {
+	asked := 0
+	idp := newIssuer(t)
+	idp.extra = map[string]any{"preferred_username": nil}
+	idp.userInfo = func() (int, map[string]any) {
+		asked++
+		return 200, map[string]any{"sub": "sub-1", "preferred_username": "ada", "name": "Ada Lovelace"}
+	}
+	f := start(t, "", withProvider(idp, nil))
+	for range 3 {
+		if status := f.statusThroughProvider(); status != 303 {
+			t.Fatalf("signing in: %d", status)
+		}
+	}
+	if asked != 1 {
+		t.Fatalf("userinfo was asked %d times, want once for the new account", asked)
+	}
+}
+
 func TestAFailingUserInfoLeavesTheRole(t *testing.T) {
 	status := 200
 	idp := newIssuer(t)

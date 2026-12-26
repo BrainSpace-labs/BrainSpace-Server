@@ -32,9 +32,9 @@ func readProfile(claims map[string]any) (profileClaims, error) {
 }
 
 // addUserInfo adds the claims the provider leaves out of the identity token and gives only at its userinfo
-// endpoint, as Zitadel does by default. What the identity token has is never replaced.
-func (s *Server) addUserInfo(ctx context.Context, p *oidcProvider, token *oauth2.Token, subject string, claims map[string]any) error {
-	missing := missingClaims(p.config, claims)
+// endpoint, as Zitadel does by default. What the identity token has is never replaced. The names matter only to a new account.
+func (s *Server) addUserInfo(ctx context.Context, p *oidcProvider, token *oauth2.Token, subject string, isNew bool, claims map[string]any) error {
+	missing := missingClaims(p.config, isNew, claims)
 	addressMissing := lacks(claims, "email") || lacks(claims, "email_verified")
 	if p.userInfo == nil || (len(missing) == 0 && !addressMissing) {
 		return nil
@@ -86,11 +86,13 @@ func lacksText(claims map[string]any, name string) bool {
 	return !isText
 }
 
-func missingClaims(p config.OIDCProvider, claims map[string]any) []string {
+func missingClaims(p config.OIDCProvider, isNew bool, claims map[string]any) []string {
 	var missing []string
-	for _, name := range []string{"preferred_username", "name"} {
-		if lacksText(claims, name) {
-			missing = append(missing, name)
+	if isNew {
+		for _, name := range []string{"preferred_username", "name"} {
+			if lacksText(claims, name) {
+				missing = append(missing, name)
+			}
 		}
 	}
 	for _, name := range decidingClaims(p) {

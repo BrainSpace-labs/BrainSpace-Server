@@ -1172,7 +1172,8 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 		refused("the identity token's claims cannot be read")
 		return
 	}
-	if err := s.addUserInfo(r.Context(), provider, token, idToken.Subject, all); err != nil {
+	isNew := request.LinkUserID == 0 && s.wouldCreateUser(r.Context(), provider.config, idToken)
+	if err := s.addUserInfo(r.Context(), provider, token, idToken.Subject, isNew, all); err != nil {
 		refused(err.Error())
 		return
 	}
@@ -1234,6 +1235,14 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.finish(w, r, request, user, provider.config.ID, claims.SID, "")
+}
+
+func (s *Server) wouldCreateUser(ctx context.Context, p config.OIDCProvider, idToken *oidc.IDToken) bool {
+	if !p.CreatesUsers() {
+		return false
+	}
+	_, err := s.store.UserByIdentity(ctx, idToken.Issuer, idToken.Subject)
+	return errors.Is(err, store.ErrNotFound)
 }
 
 // takeDisplayName gives a new account the name the provider has for the person; later the person decides here.
