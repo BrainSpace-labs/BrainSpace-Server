@@ -16,7 +16,6 @@ const copy = async () => {
   const label = part('copylabel')
   label.textContent = 'Copied!'
   part('copy').classList.add('done')
-  show('paste')
   setTimeout(() => {
     label.textContent = 'Copy link'
     part('copy').classList.remove('done')
@@ -28,9 +27,6 @@ const launch = () => {
   scene.classList.remove('launch')
   void scene.offsetWidth
   scene.classList.add('launch')
-  setTimeout(() => {
-    if (document.visibilityState === 'visible') show('paste')
-  }, 2500)
 }
 
 addEventListener('hashchange', () => location.reload())
@@ -38,6 +34,7 @@ addEventListener('hashchange', () => location.reload())
 if (!isWhole) show('cut')
 else {
   show('copy')
+  show('paste')
   part('copy').addEventListener('click', copy)
   if (isMac) {
     show('open')
