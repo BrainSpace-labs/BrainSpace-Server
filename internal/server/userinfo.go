@@ -16,6 +16,7 @@ type profileClaims struct {
 	Email         string          `json:"email"`
 	EmailVerified json.RawMessage `json:"email_verified"`
 	Username      string          `json:"preferred_username"`
+	Name          string          `json:"name"`
 	SID           string          `json:"sid"`
 }
 
@@ -77,7 +78,7 @@ func lacks(claims map[string]any, name string) bool {
 
 func missingClaims(p config.OIDCProvider, claims map[string]any) []string {
 	var missing []string
-	for _, name := range append([]string{"preferred_username"}, decidingClaims(p)...) {
+	for _, name := range append([]string{"preferred_username", "name"}, decidingClaims(p)...) {
 		if lacks(claims, name) {
 			missing = append(missing, name)
 		}

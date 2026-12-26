@@ -1212,6 +1212,7 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 		user, err = s.store.CreateIdentityUser(r.Context(), idToken.Issuer, idToken.Subject, name, claims.Email)
 		if err == nil {
 			s.auditInfo(r.Context(), "account created", "user", user.Name, "provider", provider.config.ID, "address", s.clientIP(r))
+			s.takeDisplayName(r.Context(), user, claims.Name)
 		}
 	}
 	if err != nil {
@@ -1233,6 +1234,14 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.finish(w, r, request, user, provider.config.ID, claims.SID, "")
+}
+
+// takeDisplayName gives a new account the name the provider has for the person; later the person decides here.
+func (s *Server) takeDisplayName(ctx context.Context, user *store.User, name string) {
+	_, problem, err := s.setDisplayName(ctx, user, name)
+	if problem != "" || err != nil {
+		s.log.Warn("the provider's display name is not taken over", "user", user.Name, "problem", problem, "error", err)
+	}
 }
 
 // followClaims gives the account the role and quota the provider's claims say, when the provider is set up for it.

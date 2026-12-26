@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/BrainSpace-app/BrainSpace-Server/internal/config"
@@ -24,7 +25,7 @@ func withoutProfile(t *testing.T, status int, claims map[string]any) *issuer {
 }
 
 func TestProfileFromUserInfo(t *testing.T) {
-	idp := withoutProfile(t, 200, map[string]any{"sub": "sub-1", "preferred_username": "ada", "email": "ada@example.org",
+	idp := withoutProfile(t, 200, map[string]any{"sub": "sub-1", "preferred_username": "ada", "name": "Ada Lovelace", "email": "ada@example.org",
 		"email_verified": true, "groups": []string{"brainspace", "admins"}, "quota_mb": 5, "sid": "not-from-here"})
 	f := start(t, "", withProvider(idp, func(p *config.OIDCProvider) {
 		p.AllowedDomains = []string{"example.org"}
@@ -39,7 +40,7 @@ func TestProfileFromUserInfo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ada.Email != "ada@example.org" || !ada.EmailVerified || ada.Role != store.RoleAdmin || ada.Quota == nil || *ada.Quota != 5<<20 {
+	if ada.DisplayName != "Ada Lovelace" || ada.Email != "ada@example.org" || !ada.EmailVerified || ada.Role != store.RoleAdmin || ada.Quota == nil || *ada.Quota != 5<<20 {
 		t.Fatalf("ada: %+v", ada)
 	}
 }
@@ -132,5 +133,38 @@ func TestAFailingUserInfoLeavesTheRole(t *testing.T) {
 		if grace, _ := f.store.UserByName(context.Background(), "grace"); grace.Role != store.RoleAdmin {
 			t.Fatalf("userinfo %d: grace is %s", c.userInfo, grace.Role)
 		}
+	}
+}
+
+func TestTheDisplayNameOfANewAccount(t *testing.T) {
+	idp := newIssuer(t)
+	f := start(t, "", withProvider(idp, nil))
+	ctx := context.Background()
+	for _, c := range []struct {
+		subject, username string
+		name              any
+		want              string
+	}{
+		{"sub-1", "grace", " Grace  Hopper ", "Grace Hopper"},
+		{"sub-2", "ada", strings.Repeat("a", maxDisplayName+1), ""},
+		{"sub-3", "eve", "Eve\u202e", ""},
+		{"sub-4", "bob", nil, ""},
+	} {
+		idp.subject, idp.username, idp.email, idp.extra = c.subject, c.username, "", map[string]any{"name": c.name}
+		if status := f.statusThroughProvider(); status != 303 {
+			t.Fatalf("%s: %d", c.username, status)
+		}
+		if user, err := f.store.UserByName(ctx, c.username); err != nil || user.DisplayName != c.want {
+			t.Fatalf("%s: %+v, %v", c.username, user, err)
+		}
+	}
+
+	if err := f.store.SetDisplayName(ctx, f.userID("grace"), ""); err != nil {
+		t.Fatal(err)
+	}
+	idp.subject, idp.extra = "sub-1", map[string]any{"name": "Grace Hopper"}
+	f.statusThroughProvider()
+	if grace, _ := f.store.UserByName(ctx, "grace"); grace.DisplayName != "" {
+		t.Fatalf("a later sign-in set the display name again: %q", grace.DisplayName)
 	}
 }
