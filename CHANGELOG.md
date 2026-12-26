@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A WebSocket (feature `socket`, `/api/v1/socket`) pushes small updates themselves, tells of a shared space's updates only
+  while the app has it open, does not tell a device of its own uploads, and carries presence. The event stream stays for
+  older apps. A reverse proxy has to pass WebSockets on; Caddy does so by itself.
 - Shared spaces (feature `shared-spaces`): documents named `s-<uuid>` are accepted wherever `d-<uuid>` is.
 - Share links (feature `share-links`): the owner of a document makes links that let people with an account join it, with
   a role, an optional end and a number of uses (`/api/v1/docs/{doc}/links`, `/api/v1/links/{id}`), and `/join/{id}` tells

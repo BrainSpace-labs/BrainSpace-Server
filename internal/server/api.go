@@ -345,7 +345,10 @@ func (s *Server) postUpdate(w http.ResponseWriter, r *http.Request, user *store.
 		return
 	}
 	allowance.keep()
-	s.changed(r, doc)
+	if ids, err := s.store.MemberIDs(r.Context(), doc); err == nil {
+		session, _ := r.Context().Value(sessionKey{}).(string)
+		s.hub.updated(ids, doc.ID, session, seq, data)
+	}
 	writeJSON(w, http.StatusOK, map[string]int64{"seq": seq})
 }
 

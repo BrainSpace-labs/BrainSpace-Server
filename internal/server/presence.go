@@ -1,7 +1,6 @@
 package server
 
 import (
-	"encoding/json"
 	"net/http"
 	"strconv"
 
@@ -50,8 +49,7 @@ func (s *Server) postPresence(w http.ResponseWriter, r *http.Request, user *stor
 		s.failStore(w, err)
 		return
 	}
-	message, _ := json.Marshal(presenceMessage{Doc: doc.ID, From: user.Name, Data: data})
-	s.hub.relay(othersThan(user.ID, ids), event{kind: "presence", data: string(message)})
+	s.hub.relay(othersThan(user.ID, ids), presenceEvent(doc.ID, user.Name, data))
 	w.WriteHeader(http.StatusNoContent)
 }
 

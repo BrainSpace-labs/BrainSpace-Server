@@ -297,7 +297,8 @@ paths:
                       with the members. It is made with a key of the document, so this server can neither make nor
                       check one: the app gives new keys only to members whose proof is right.
                       `doc-delete`: the owner of a shared space deletes its document (`DELETE /api/v1/docs/{doc}`).
-                    examples: [[share, events, snapshot-owner, oidc-pkce, logout-all, clients, events-ticket, presence, account, sessions, collab, write-limits, login-hint, oidc-available, identities, roles, transfer-ownership, backchannel-logout, account-data, registration-mode, display-name, deletion-delay, invitation-name, shared-spaces, share-links, member-proof, doc-delete, web]]
+                      `socket`: a WebSocket that pushes the updates themselves (`/api/v1/socket`).
+                    examples: [[share, events, snapshot-owner, oidc-pkce, logout-all, clients, events-ticket, presence, account, sessions, collab, write-limits, login-hint, oidc-available, identities, roles, transfer-ownership, backchannel-logout, account-data, registration-mode, display-name, deletion-delay, invitation-name, shared-spaces, share-links, member-proof, doc-delete, socket, web]]
                   maxUploadBytes: { type: integer }
                   accountDeletionDays:
                     type: integer
@@ -596,6 +597,43 @@ paths:
             With `collab`, `event: invitations` (empty data) when the user's invitations changed: read `/api/v1/invitations` again.
           content: { text/event-stream: {} }
         "401": { description: No valid access token, or a ticket that is unknown, used, expired or of a sign-in that ended. }
+  /api/v1/socket:
+    get:
+      summary: Follow documents over a WebSocket (feature `socket`)
+      description: |
+        Opens like `/api/v1/events`, with the access token or a ticket, and replaces that stream: nothing is sent while
+        nothing changes, and a small update comes with the message that tells of it, so the app needs no request.
+
+        Every message is binary; its first byte says what it is. A name (a document id or a user name) is one byte for
+        its length, then its bytes. An app ignores kinds it does not know.
+
+        From the server:
+        - `0`: the connection is alive. Sent when it opens and every 25 seconds.
+        - `1` name, 8 bytes, bytes: an update of the document, its number (big endian) and the update as uploaded. The
+          bytes are missing for an update larger than 16 KiB. The numbers of a document have no gaps: an app that has
+          all up to the one before takes the update, any other reads `/api/v1/docs/{doc}/updates?after=`. The sign-in
+          that uploaded an update is not told of it; it has the number from the answer to its upload.
+        - `2` name: something else about the document changed: its members, keys or owner, or it is gone.
+        - `3` name, name, bytes: presence of another member: the document, the user and what they sent.
+        - `4`: the user's invitations changed.
+        - `5`: the connection was too slow and messages were dropped: read everything again.
+
+        From the app:
+        - `1` names: the shared spaces (`s-` documents) that are open in the app now, at most 200. It replaces the list
+          sent before. Kinds `1` and `3` come for these only; other documents need no entry.
+        - `2` name, bytes: presence for a document, as in `POST /api/v1/docs/{doc}/presence`, with the same limits. What
+          is over a limit is dropped without an answer.
+
+        The socket closes within a minute after its sign-in ends.
+      security:
+        - bearer: []
+        - {}
+      parameters:
+        - { name: ticket, in: query, required: false, schema: { type: string }, description: "A ticket from `/api/v1/events/ticket`, used instead of the Authorization header. It works once." }
+      responses:
+        "101": { description: The connection is a WebSocket now. }
+        "401": { description: No valid access token, or a ticket that is unknown, used, expired or of a sign-in that ended. }
+        "426": { description: The request does not ask for a WebSocket. }
   /api/v1/events/ticket:
     post:
       summary: A ticket to open the event stream without the Authorization header (feature `events-ticket`)
