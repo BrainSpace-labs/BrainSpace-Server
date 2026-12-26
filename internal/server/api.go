@@ -675,6 +675,8 @@ func (s *Server) storedAlready(w http.ResponseWriter, err error) {
 // deleted leaves nothing behind. One that another upload stored meanwhile stays, and so does one the database cannot
 // tell about. The folder goes only with its document: an upload of another image may be about to write into it.
 func (s *Server) dropUnlisted(ctx context.Context, doc *store.Doc, path string) {
+	// the upload may have failed because its client is gone
+	ctx = context.WithoutCancel(ctx)
 	if have, err := s.store.MediaIDs(ctx, doc); err != nil || have[filepath.Base(path)] {
 		return
 	}

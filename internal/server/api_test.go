@@ -714,6 +714,31 @@ func TestFilesOfDeletedImagesAreRemovedLater(t *testing.T) {
 	}
 }
 
+func TestAnUploadWhoseClientIsGoneLeavesNoFile(t *testing.T) {
+	for name, database := range databases(t) {
+		t.Run(name, func(t *testing.T) {
+			f := start(t, database, nil)
+			f.addUser("ada", "password of ada")
+			ada := f.signIn("ada", "password of ada")
+			ada.expect(204, "PUT", "/docs/"+deck+"/media/"+fmt.Sprintf("%064x", 1), []byte("image bytes"))
+			doc, err := f.store.Doc(t.Context(), f.userID("ada"), deck)
+			if err != nil {
+				t.Fatal(err)
+			}
+			unlisted := f.srv.mediaPath(doc, fmt.Sprintf("%064x", 2))
+			if err := os.WriteFile(unlisted, []byte("image bytes"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			gone, cancel := context.WithCancel(t.Context())
+			cancel()
+			f.srv.dropUnlisted(gone, doc, unlisted)
+			if _, err := os.Stat(unlisted); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("the file: %v", err)
+			}
+		})
+	}
+}
+
 func TestAnImageFileThatCannotBeRemovedIsTriedAgain(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root removes the file in spite of the folder's permissions")
