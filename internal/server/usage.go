@@ -29,7 +29,7 @@ func usageOf(used, quota int64) usageBar {
 	if quota <= 0 {
 		return bar
 	}
-	share := int(float64(used) / float64(quota) * 100)
+	share := int(float64(used) * 100 / float64(quota))
 	bar.Quota, bar.Share, bar.Width = humanBytes(quota), strconv.Itoa(share)+"%", min(share, 100)
 	if used > 0 && share == 0 {
 		bar.Share, bar.Width = "<1%", 1
