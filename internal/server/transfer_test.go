@@ -3,10 +3,12 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
 	"github.com/BrainSpace-app/BrainSpace-Server/internal/config"
+	"github.com/BrainSpace-app/BrainSpace-Server/internal/store"
 )
 
 // ownerOf returns the document's owner id and the roles of its members, as the store sees them.
@@ -255,6 +257,32 @@ func TestATransferThatDoesNotFitIntoTheNewOwnersStorage(t *testing.T) {
 			if owner, roles := ownerOf(t, p, deck); owner != bobUser.ID || roles["ada"] != "write" {
 				t.Fatalf("after accepting with enough storage: owner %d roles %v", owner, roles)
 			}
+		})
+	}
+}
+
+func TestAnImageDeleteThatATransferOvertakes(t *testing.T) {
+	for name, database := range databases(t) {
+		t.Run(name, func(t *testing.T) {
+			p := collaborators(t, database, nil)
+			ada, bob := p.ada, p.bob
+			image := strings.Repeat("ab", 32)
+			path := "/docs/" + deck + "/media/" + image
+			ada.expect(204, "PUT", "/docs/"+deck+"/members/bob", shareBody("write", keyID))
+			ada.expect(204, "PUT", path, []byte("image bytes"))
+			beforeTransfer, err := p.f.store.Doc(t.Context(), p.f.userID("ada"), deck)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ada.expect(202, "POST", "/docs/"+deck+"/owner", []byte(`{"name":"bob"}`))
+			bob.expect(204, "POST", "/invitations/ada/"+deck+"/accept", nil)
+
+			if err := p.f.store.DeleteMedia(t.Context(), beforeTransfer, image); !errors.Is(err, store.ErrNotOwner) {
+				t.Fatalf("a delete by the old owner: %v", err)
+			}
+			bob.expect(200, "GET", path, nil)
+			ada.expect(403, "DELETE", path, nil)
+			bob.expect(204, "DELETE", path, nil)
 		})
 	}
 }

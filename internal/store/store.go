@@ -28,6 +28,9 @@ var ErrNotFound = errors.New("not found")
 // ErrConflict is returned when something exists already.
 var ErrConflict = errors.New("exists already")
 
+// ErrNotOwner is returned when the document has another owner by now.
+var ErrNotOwner = errors.New("not the owner")
+
 // ErrEmailTaken is returned when another account has the email address.
 var ErrEmailTaken = fmt.Errorf("%w: another account has this email address", ErrConflict)
 
@@ -425,6 +428,17 @@ CREATE TABLE ended_spaces (
   user_id BIGINT NOT NULL,
   doc_id TEXT NOT NULL,
   PRIMARY KEY (user_id, doc_id)
+);
+`, `
+-- the file of a deleted image, until it is removed from the disk. A deleted document takes its notes along: its
+-- whole folder is noted in media_cleanup.
+CREATE TABLE media_file_cleanup (
+  doc_pk     BIGINT NOT NULL REFERENCES docs (pk) ON DELETE CASCADE,
+  media_id   TEXT NOT NULL,
+  deleted_at BIGINT NOT NULL,
+  attempts   INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (doc_pk, media_id)
 );
 `}
 
@@ -1130,6 +1144,47 @@ func (s *Store) MediaCleaned(ctx context.Context, docPK int64) error {
 // MediaCleanupFailed notes why the document's image folder could not be removed this time.
 func (s *Store) MediaCleanupFailed(ctx context.Context, docPK int64, problem string) error {
 	_, err := s.exec(ctx, s.db, `UPDATE media_cleanup SET attempts = attempts + 1, last_error = ? WHERE doc_pk = ?`, problem, docPK)
+	return err
+}
+
+// MediaFileCleanup is the file of a deleted image that is not removed from the disk yet.
+type MediaFileCleanup struct {
+	DocPK     int64
+	MediaID   string
+	DeletedAt time.Time
+	Attempts  int
+	LastError string
+}
+
+// MediaFileCleanups lists the files of deleted images that are still to be removed, the oldest first.
+func (s *Store) MediaFileCleanups(ctx context.Context) ([]MediaFileCleanup, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT doc_pk, media_id, deleted_at, attempts, last_error FROM media_file_cleanup ORDER BY deleted_at, doc_pk, media_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []MediaFileCleanup
+	for rows.Next() {
+		var c MediaFileCleanup
+		var at int64
+		if err := rows.Scan(&c.DocPK, &c.MediaID, &at, &c.Attempts, &c.LastError); err != nil {
+			return nil, err
+		}
+		c.DeletedAt = time.UnixMilli(at)
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// MediaFileCleaned notes that nothing is left to remove for the image.
+func (s *Store) MediaFileCleaned(ctx context.Context, docPK int64, id string) error {
+	_, err := s.exec(ctx, s.db, `DELETE FROM media_file_cleanup WHERE doc_pk = ? AND media_id = ?`, docPK, id)
+	return err
+}
+
+// MediaFileCleanupFailed notes why the image's file could not be removed this time.
+func (s *Store) MediaFileCleanupFailed(ctx context.Context, docPK int64, id, problem string) error {
+	_, err := s.exec(ctx, s.db, `UPDATE media_file_cleanup SET attempts = attempts + 1, last_error = ? WHERE doc_pk = ? AND media_id = ?`, problem, docPK, id)
 	return err
 }
 
@@ -2183,6 +2238,10 @@ func (s *Store) MediaIDs(ctx context.Context, doc *Doc) (map[string]bool, error)
 	return out, rows.Err()
 }
 
+func (s *Store) HasMedia(ctx context.Context, docPK int64, id string) (bool, error) {
+	return s.exists(ctx, s.db, `SELECT 1 FROM media WHERE doc_pk = ? AND id = ?`, docPK, id)
+}
+
 // AddMedia notes an image that was stored; false when it was there already, ErrQuota when it does not fit into the
 // owner's quota.
 func (s *Store) AddMedia(ctx context.Context, doc *Doc, id string, size, defaultQuota int64) (bool, error) {
@@ -2205,10 +2264,47 @@ func (s *Store) AddMedia(ctx context.Context, doc *Doc, id string, size, default
 		if _, err := s.exec(ctx, tx, `INSERT INTO media (doc_pk, id, bytes) VALUES (?, ?, ?)`, doc.PK, id, size); err != nil {
 			return err
 		}
+		// the file a delete left behind is this image's now
+		if _, err := s.exec(ctx, tx, `DELETE FROM media_file_cleanup WHERE doc_pk = ? AND media_id = ?`, doc.PK, id); err != nil {
+			return err
+		}
 		_, err := s.exec(ctx, tx, `UPDATE docs SET bytes = bytes + ? WHERE pk = ?`, size, doc.PK)
 		return err
 	})
 	return added, err
+}
+
+// DeleteMedia removes an image's note and frees its bytes in the owner's usage; one that is not there is no error.
+// Its file stays listed in MediaFileCleanups until MediaFileCleaned.
+// ErrNotOwner when the document was transferred since doc was read.
+func (s *Store) DeleteMedia(ctx context.Context, doc *Doc, id string) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		if err := s.lockDoc(ctx, tx, doc.PK); err != nil {
+			return err
+		}
+		var owner int64
+		if err := s.row(ctx, tx, `SELECT owner_id FROM docs WHERE pk = ?`, doc.PK).Scan(&owner); err != nil {
+			return notFound(err)
+		}
+		if owner != doc.OwnerID {
+			return ErrNotOwner
+		}
+		_, err := s.exec(ctx, tx, `INSERT INTO media_file_cleanup (doc_pk, media_id, deleted_at) VALUES (?, ?, ?)
+			ON CONFLICT (doc_pk, media_id) DO NOTHING`, doc.PK, id, now())
+		if err != nil {
+			return err
+		}
+		var size int64
+		err = s.row(ctx, tx, `DELETE FROM media WHERE doc_pk = ? AND id = ? RETURNING bytes`, doc.PK, id).Scan(&size)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		_, err = s.exec(ctx, tx, `UPDATE docs SET bytes = bytes - ? WHERE pk = ?`, size, doc.PK)
+		return err
+	})
 }
 
 // --- keys and sharing ---

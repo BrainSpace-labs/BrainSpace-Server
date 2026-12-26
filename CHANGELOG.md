@@ -19,6 +19,11 @@
   app can renew the keys and proofs of a large space at once.
 - An upload to a document that is being deleted gets 404 instead of 500, and cannot deadlock with the deletion on
   Postgres.
+- The owner of a deck deletes a stored image (feature `media-delete`): `DELETE /api/v1/docs/{doc}/media/{id}` removes
+  its file and frees its bytes in the owner's storage, so a rekey after removing a member can drop the images sealed
+  under the old key. Members get 403; an image that is not there answers 204, so a retry is safe.
+  A file that cannot be removed at once is noted in the new table `media_file_cleanup`; the server tries again at its
+  start and every hour until the file is gone.
 
 ## 0.3.0 (2026-12-02)
 
