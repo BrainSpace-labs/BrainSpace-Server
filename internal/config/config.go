@@ -34,7 +34,7 @@ type OIDCProvider struct {
 	CreateUsers *bool `yaml:"create_users"`
 	// AllowedDomains, when set, lets only people with a verified email address in one of the domains sign in.
 	AllowedDomains []string `yaml:"allowed_domains"`
-	// RequiredClaim, when set, lets only people whose identity token has the claim with the value sign in.
+	// RequiredClaim, when set, lets only people who have the claim with the value sign in.
 	RequiredClaim *Claim `yaml:"required_claim"`
 	// SessionDays, when set, ends a sign-in through the provider after that many days, however often the app renews
 	// it: then the person signs in at the provider again, which applies its decisions (a removed account, a lost
@@ -43,7 +43,7 @@ type OIDCProvider struct {
 	// Prompt is sent to the provider as prompt; nil for select_account, so a person with several accounts there
 	// picks one instead of being signed in with the last.
 	Prompt *string `yaml:"prompt"`
-	// AdminClaim, when set, makes the people whose identity token has it administrators and everyone else signing in
+	// AdminClaim, when set, makes the people who have it administrators and everyone else signing in
 	// through the provider users, at every sign-in.
 	AdminClaim *Claim `yaml:"admin_claim"`
 	// QuotaClaim, when set, names a claim with the person's quota in megabytes (0 for no limit), applied at every

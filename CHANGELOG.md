@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Signing in through a provider reads the claims that the identity token lacks from the provider's userinfo endpoint, so
+  Zitadel's email addresses arrive with its default settings. When that fails and a missing claim decides about access,
+  the role or the quota, the sign-in fails.
+- `required_claim` and `admin_claim` match the roles of Zitadel (`urn:zitadel:iam:org:project:roles`).
+- A new account made through a provider takes the provider's `name` as its display name.
 - Shared spaces (feature `shared-spaces`): documents named `s-<uuid>` are accepted wherever `d-<uuid>` is.
 - Share links (feature `share-links`): the owner of a document makes links that let people with an account join it, with
   a role, an optional end and a number of uses (`/api/v1/docs/{doc}/links`, `/api/v1/links/{id}`), and `/join/{id}` tells
