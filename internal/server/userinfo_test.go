@@ -117,11 +117,11 @@ func TestUserInfoThatCannotBeUsed(t *testing.T) {
 		change func(*config.OIDCProvider)
 		want   int
 	}{
-		{"an error, with nothing that decides", 500, nil, nil, 303},
+		{"an error, for a new account", 500, nil, nil, 401},
 		{"an error, with a role to decide", 500, nil, admins, 401},
 		{"an error, with a domain to check", 500, nil, domains, 401},
 		{"someone else, with a role to decide", 200, someoneElse, admins, 401},
-		{"someone else, with nothing that decides", 200, someoneElse, nil, 303},
+		{"someone else, for a new account", 200, someoneElse, nil, 401},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := start(t, "", withProvider(profileOnlyAtUserInfo(t, c.status, c.claims), c.change))
@@ -179,6 +179,39 @@ func TestAnExistingAccountNeedsNoNamesFromUserInfo(t *testing.T) {
 	}
 	if asked != 1 {
 		t.Fatalf("userinfo was asked %d times, want once for the new account", asked)
+	}
+}
+
+func TestAFailingUserInfoGivesNoAccountAMakeshiftName(t *testing.T) {
+	status := 500
+	idp := profileOnlyAtUserInfo(t, 200, nil)
+	idp.userInfo = func() (int, map[string]any) {
+		return status, map[string]any{"sub": "sub-1", "preferred_username": "ada", "name": "Ada Lovelace"}
+	}
+	f := start(t, "", withProvider(idp, nil))
+	for _, c := range []struct{ userInfo, want int }{{500, 401}, {200, 303}, {500, 303}} {
+		status = c.userInfo
+		if got := f.statusThroughProvider(); got != c.want {
+			t.Fatalf("userinfo %d: %d, want %d", c.userInfo, got, c.want)
+		}
+	}
+	if _, err := f.store.UserByName(context.Background(), "user"); err == nil {
+		t.Fatal("an account named user")
+	}
+	if ada, err := f.store.UserByName(context.Background(), "ada"); err != nil || ada.DisplayName != "Ada Lovelace" {
+		t.Fatalf("ada: %+v, %v", ada, err)
+	}
+}
+
+func TestANameInTheIdentityTokenIsEnoughForANewAccount(t *testing.T) {
+	idp := profileOnlyAtUserInfo(t, 500, nil)
+	idp.extra["preferred_username"] = "ada"
+	f := start(t, "", withProvider(idp, nil))
+	if status := f.statusThroughProvider(); status != 303 {
+		t.Fatalf("signing in: %d", status)
+	}
+	if _, err := f.store.UserByName(context.Background(), "ada"); err != nil {
+		t.Fatal(err)
 	}
 }
 

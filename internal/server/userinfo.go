@@ -41,7 +41,9 @@ func (s *Server) addUserInfo(ctx context.Context, p *oidcProvider, token *oauth2
 	}
 	found, err := p.fetchUserInfo(ctx, token, subject)
 	if err != nil {
-		if decidesByMissing(p.config, claims, addressMissing) {
+		// a new account would be called "user" for good
+		isNameless := isNew && lacksText(claims, "preferred_username")
+		if isNameless || decidesByMissing(p.config, claims, addressMissing) {
 			return err
 		}
 		s.log.Warn("the provider's userinfo cannot be read; signing in without it", "provider", p.config.ID, "error", err)
