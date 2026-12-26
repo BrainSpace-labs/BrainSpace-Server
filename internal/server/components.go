@@ -22,6 +22,10 @@ var componentsCSS = func() []byte {
 			panic(err)
 		}
 		fmt.Fprintf(&out, "/* %s.module.css of the app */\n", module)
+		if module == "dropdown-menu" {
+			// the app's menu focuses the item under the pointer; without a script the pointer has to give the same look
+			data = bytes.ReplaceAll(data, []byte(":focus {"), []byte(":is(:focus, :hover) {"))
+		}
 		out.Write(scopeModule(module, data))
 		out.WriteByte('\n')
 	}
