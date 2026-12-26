@@ -86,6 +86,26 @@ func TestUserInfoVerifiesOnlyItsOwnAddress(t *testing.T) {
 	}
 }
 
+func TestARequiredEmailVerifiedIsNotTakenFromElsewhere(t *testing.T) {
+	idp := profileOnlyAtUserInfo(t, 200, map[string]any{"sub": "sub-1", "preferred_username": "ada", "email_verified": true})
+	idp.extra["email"] = "someone-else@example.org"
+	f := start(t, "", withProvider(idp, func(p *config.OIDCProvider) {
+		p.RequiredClaim = &config.Claim{Name: "email_verified", Value: "true"}
+	}))
+	if status := f.statusThroughProvider(); status != 403 {
+		t.Fatalf("an address nobody verified: %d", status)
+	}
+	idp.userInfo = func() (int, map[string]any) {
+		return 200, map[string]any{"sub": "sub-1", "preferred_username": "ada", "email": "ada@example.org", "email_verified": true}
+	}
+	if status := f.statusThroughProvider(); status != 303 {
+		t.Fatalf("a verified address: %d", status)
+	}
+	if ada, err := f.store.UserByName(context.Background(), "ada"); err != nil || ada.Email != "ada@example.org" {
+		t.Fatalf("ada: %+v, %v", ada, err)
+	}
+}
+
 func TestUserInfoThatCannotBeUsed(t *testing.T) {
 	admins := func(p *config.OIDCProvider) { p.AdminClaim = &config.Claim{Name: "groups", Value: "admins"} }
 	domains := func(p *config.OIDCProvider) { p.AllowedDomains = []string{"example.org"} }

@@ -46,12 +46,15 @@ func (s *Server) addUserInfo(ctx context.Context, p *oidcProvider, token *oauth2
 		return nil
 	}
 	for _, name := range missing {
+		// the two belong together: email_verified says nothing about an address from elsewhere
+		if name == "email" || name == "email_verified" {
+			continue
+		}
 		if value, ok := found[name]; ok {
 			claims[name] = value
 		}
 	}
 	if addressMissing && !lacks(found, "email") {
-		// the two belong together: email_verified says nothing about an address from elsewhere
 		claims["email"], claims["email_verified"] = found["email"], found["email_verified"]
 	}
 	return nil
