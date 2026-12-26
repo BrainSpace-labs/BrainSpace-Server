@@ -1,7 +1,7 @@
 # BrainSpace Server
 
 The sync server for [BrainSpace](https://github.com/BrainSpace-app/BrainSpace), the flashcard app. It lets your
-devices sync without a cloud folder, and lets you share decks with other people on the same server.
+devices sync without a cloud folder, and lets you share decks and whole spaces with other people on the same server.
 
 Everything it stores is encrypted end to end: the apps encrypt it with each user's sync password before they send it.
 The server never sees a card, an image or a deck's name. Whoever runs it can see accounts, how many decks and
@@ -22,7 +22,7 @@ docker compose up -d
 docker compose exec server brainspace-sync user add ada ada@example.org
 ```
 
-Then, in BrainSpace: Settings › Sync › BrainSpace server, enter the address and sign in.
+Then, in BrainSpace: Settings › Sync › Sync server, enter the address and sign in.
 
 [docs/self-hosting.md](docs/self-hosting.md) explains HTTPS, Postgres, OpenID Connect, mail, limits, backups and
 updates. [openapi.yaml](openapi.yaml) describes the API.
@@ -59,7 +59,7 @@ to the app repository.
 `GET /api/v1/info` tells an app which API the server speaks:
 
 ```json
-{ "name": "brainspace-sync", "api": 1, "features": ["share", "events", "snapshot-owner", "oidc-pkce", "logout-all", "clients", "events-ticket", "presence", "account", "sessions", "collab", "write-limits", "login-hint", "oidc-available", "identities", "roles", "transfer-ownership"], ... }
+{ "name": "brainspace-sync", "api": 1, "features": ["share", "events", "snapshot-owner", "oidc-pkce", "logout-all", "clients", "events-ticket", "presence", "account", "sessions", "collab", "write-limits", "login-hint", "oidc-available", "identities", "roles", "transfer-ownership", "shared-spaces", "share-links", "member-proof", "doc-delete"], ... }
 ```
 
 - `api` changes only with an incompatible change. An app refuses a server whose `api` is newer than the one it

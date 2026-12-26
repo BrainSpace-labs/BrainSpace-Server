@@ -90,7 +90,7 @@ var _ = must(pages.Parse(`
   <div class="label"><p>{{.Used}} used</p><p class="description">of {{.Quota}}</p></div>
 </div>
 {{range .Sizes}}<div class="setting">
-  <div class="label"><p class="docid">{{.ID}}</p></div>
+  <div class="label"><p class="docid">{{.ID}}</p>{{if .Space}}<p class="description">shared space</p>{{end}}</div>
   <div class="controls"><span class="muted small">{{.Size}}</span></div>
 </div>
 {{else}}<p class="muted small note">No decks of your own yet.</p>{{end}}
@@ -106,7 +106,7 @@ var _ = must(pages.Parse(`
 <div {{card "header" "sectionHeader"}}><h2 {{card "title" "sectionTitle"}}>Shared with you and by you</h2></div>
 <div {{card "content" "sectionContent"}}>
 {{range $deck := .Decks}}<div class="setting">
-  <div class="label"><p class="docid">{{$deck.ID}}</p><p class="description">your role: {{$deck.Role}} · owner: {{$deck.Owner}}</p>
+  <div class="label"><p class="docid">{{$deck.ID}}</p><p class="description">{{if $deck.Space}}shared space · {{end}}your role: {{$deck.Role}} · owner: {{$deck.Owner}}</p>
   <div class="members">
   {{range $m := $deck.Members}}<p class="row"><span>{{$m.Name}}{{if $m.Invited}} <span {{badge "outline"}}>invited</span>{{end}}</span><span {{badge "secondary"}}>{{$m.Role}}</span>
     {{if and $deck.Owned (not $m.Self)}}<form method="post" action="/account/decks/unshare" class="inline">
@@ -121,7 +121,7 @@ var _ = must(pages.Parse(`
   {{if not $deck.Owned}}<form method="post" action="/account/decks/leave" class="controls">
     <input type="hidden" name="csrf" value="{{$.CSRF}}">
     <input type="hidden" name="doc" value="{{$deck.ID}}">
-    <button {{button "outline" "default"}}>Leave this deck</button>
+    <button {{button "outline" "default"}}>Leave this {{if $deck.Space}}space{{else}}deck{{end}}</button>
   </form>{{end}}
 </div>
 {{else}}<p class="muted small note">No decks yet: your own and the ones shared with you appear here.</p>{{end}}
@@ -147,12 +147,13 @@ type identityRow struct {
 // sizeRow is one of the account's own decks on the storage page.
 type sizeRow struct {
 	ID, Size string
+	Space    bool
 }
 
 // deckRow is one document on the shared decks page.
 type deckRow struct {
 	ID, Owner, Role string
-	Owned           bool
+	Owned, Space    bool
 	Members         []memberRow
 }
 
@@ -382,7 +383,7 @@ func (s *Server) storagePage(w http.ResponseWriter, r *http.Request, status int,
 	}
 	rows := []sizeRow{}
 	for _, d := range sizes {
-		rows = append(rows, sizeRow{ID: d.ID, Size: humanBytes(d.Bytes)})
+		rows = append(rows, sizeRow{ID: d.ID, Size: humanBytes(d.Bytes), Space: isSpace(d.ID)})
 	}
 	quota := s.quotaOf(own)
 	quotaText := humanBytes(quota)
@@ -434,7 +435,7 @@ func (s *Server) decksPage(w http.ResponseWriter, r *http.Request, status int, u
 	}
 	rows := []deckRow{}
 	for _, d := range docs {
-		row := deckRow{ID: d.ID, Owner: d.Owner, Role: d.Role, Owned: d.Role == "owner"}
+		row := deckRow{ID: d.ID, Owner: d.Owner, Role: d.Role, Owned: d.Role == "owner", Space: isSpace(d.ID)}
 		members, err := s.store.Members(r.Context(), d)
 		if err != nil {
 			s.failStore(w, err)

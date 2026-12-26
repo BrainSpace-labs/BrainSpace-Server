@@ -286,3 +286,22 @@ func TestAnImageDeleteThatATransferOvertakes(t *testing.T) {
 		})
 	}
 }
+
+func TestATransferEndsTheShareLinks(t *testing.T) {
+	eachDatabase(t, func(t *testing.T, database string) {
+		p := spaceOwners(t, database, nil)
+		p.ada.expect(204, "PUT", "/docs/"+space+"/members/bob", shareBody("write", keyID))
+		p.ada.makeLink(linkID(1), "write", nil, nil)
+		p.ada.expect(202, "POST", "/docs/"+space+"/owner", []byte(`{"name":"bob"}`))
+		if len(p.ada.links()) != 1 {
+			t.Fatal("the offer alone ended the link")
+		}
+		p.bob.expect(204, "POST", "/invitations/ada/"+space+"/accept", nil)
+		if got := p.bob.links(); len(got) != 0 {
+			t.Fatalf("links of the old owner: %v", got)
+		}
+		p.carol.join(404, linkID(1), keyID)
+		p.bob.makeLink(linkID(2), "write", nil, nil)
+		p.carol.join(200, linkID(2), keyID)
+	})
+}

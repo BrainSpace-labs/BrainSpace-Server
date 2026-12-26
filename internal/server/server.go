@@ -32,7 +32,7 @@ const APIVersion = 1
 
 // Features names the optional abilities of this server, which /api/v1/info lists. An app uses one only when the
 // server lists it; openapi.yaml says what each one means.
-var Features = []string{"share", "events", "snapshot-owner", "oidc-pkce", "logout-all", "clients", "events-ticket", "presence", "account", "sessions", "collab", "write-limits", "login-hint", "oidc-available", "identities", "roles", "transfer-ownership", "backchannel-logout", "account-data", "registration-mode", "display-name", "deletion-delay", "invitation-name", "media-delete"}
+var Features = []string{"share", "events", "snapshot-owner", "oidc-pkce", "logout-all", "clients", "events-ticket", "presence", "account", "sessions", "collab", "write-limits", "login-hint", "oidc-available", "identities", "roles", "transfer-ownership", "backchannel-logout", "account-data", "registration-mode", "display-name", "deletion-delay", "invitation-name", "shared-spaces", "share-links", "member-proof", "doc-delete", "media-delete"}
 
 // WebAppFeature is the ability the web app at /app/ needs, listed in /api/v1/info only while the server serves it.
 const WebAppFeature = "web"
@@ -62,6 +62,8 @@ type Server struct {
 	memberWrites, memberBytes *limiter
 	// requests that name another user, by account; nil without a limit
 	lookups *limiter
+	// share links opened that do not work, by account; nil without a limit
+	links *limiter
 	// invitations sent, by account; nil without a limit
 	invites *limiter
 	// presence messages by user and document, and by user over all documents
@@ -151,6 +153,7 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, log *slog.Log
 	if cfg.RateLimit > 0 {
 		s.limiter = newLimiter(int64(cfg.RateLimit), time.Minute)
 		s.lookups = newLimiter(int64(cfg.RateLimit), time.Minute)
+		s.links = newLimiter(int64(cfg.RateLimit), time.Minute)
 	}
 	if cfg.MemberWritesPerMinute > 0 {
 		s.memberWrites = newLimiter(int64(cfg.MemberWritesPerMinute), time.Minute)
@@ -267,7 +270,7 @@ func (s *Server) cors(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE")
-	h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, If-Match")
+	h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, If-Match, X-Link-Proof")
 	h.Set("Access-Control-Max-Age", "600")
 	w.WriteHeader(http.StatusNoContent)
 	return true
@@ -287,6 +290,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /register", s.limited(s.register))
 	mux.HandleFunc("GET /invite", s.limited(s.invitePage))
 	mux.HandleFunc("POST /invite", s.limited(s.acceptInviteLink))
+	mux.HandleFunc("GET /join/{id}", s.joinPage)
 	mux.HandleFunc("POST /verify/resend", s.limited(s.resendVerification))
 	mux.HandleFunc("GET /verify", s.verify)
 	mux.HandleFunc("GET /forgot", s.forgotPage)
@@ -377,6 +381,7 @@ func (s *Server) Handler() http.Handler {
 	api("POST /api/v1/events/ticket", s.eventsTicket)
 	mux.HandleFunc("GET /api/v1/events", s.withTicket(s.events))
 	api("GET /api/v1/docs", s.listDocs)
+	api("DELETE /api/v1/docs/{doc}", s.deleteDoc)
 	api("GET /api/v1/docs/{doc}/updates", s.getUpdates)
 	upload("POST /api/v1/docs/{doc}/updates", s.postUpdate)
 	api("DELETE /api/v1/docs/{doc}/updates/{seq}", s.deleteUpdate)
@@ -391,7 +396,13 @@ func (s *Server) Handler() http.Handler {
 	api("GET /api/v1/docs/{doc}/members", s.getMembers)
 	api("PUT /api/v1/docs/{doc}/members/{name}", s.putMember)
 	api("DELETE /api/v1/docs/{doc}/members/{name}", s.deleteMember)
+	api("PUT /api/v1/docs/{doc}/members/{name}/proof", s.putMemberProof)
 	api("POST /api/v1/docs/{doc}/owner", s.offerOwner)
+	api("GET /api/v1/docs/{doc}/links", s.listLinks)
+	api("PUT /api/v1/docs/{doc}/links/{id}", s.putLink)
+	api("DELETE /api/v1/docs/{doc}/links/{id}", s.deleteLink)
+	api("GET /api/v1/links/{id}", s.readShareLink)
+	api("POST /api/v1/links/{id}/join", s.joinLink)
 	api("GET /api/v1/invitations", s.listInvitations)
 	api("POST /api/v1/invitations/{owner}/{doc}/accept", s.acceptInvitation)
 	api("POST /api/v1/invitations/{owner}/{doc}/decline", s.declineInvitation)
