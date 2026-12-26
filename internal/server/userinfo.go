@@ -15,9 +15,9 @@ import (
 type profileClaims struct {
 	Email         string          `json:"email"`
 	EmailVerified json.RawMessage `json:"email_verified"`
-	Username      string          `json:"preferred_username"`
-	Name          string          `json:"name"`
 	SID           string          `json:"sid"`
+	Username      string          `json:"-"`
+	Name          string          `json:"-"`
 }
 
 func readProfile(claims map[string]any) (profileClaims, error) {
@@ -26,6 +26,8 @@ func readProfile(claims map[string]any) (profileClaims, error) {
 	if err != nil {
 		return profile, err
 	}
+	profile.Username, _ = claims["preferred_username"].(string)
+	profile.Name, _ = claims["name"].(string)
 	return profile, json.Unmarshal(encoded, &profile)
 }
 
@@ -79,9 +81,19 @@ func lacks(claims map[string]any, name string) bool {
 	return claims[name] == nil
 }
 
+func lacksText(claims map[string]any, name string) bool {
+	_, isText := claims[name].(string)
+	return !isText
+}
+
 func missingClaims(p config.OIDCProvider, claims map[string]any) []string {
 	var missing []string
-	for _, name := range append([]string{"preferred_username", "name"}, decidingClaims(p)...) {
+	for _, name := range []string{"preferred_username", "name"} {
+		if lacksText(claims, name) {
+			missing = append(missing, name)
+		}
+	}
+	for _, name := range decidingClaims(p) {
 		if lacks(claims, name) {
 			missing = append(missing, name)
 		}

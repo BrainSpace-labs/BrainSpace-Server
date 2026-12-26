@@ -135,6 +135,34 @@ func TestUserInfoThatCannotBeUsed(t *testing.T) {
 	}
 }
 
+func TestNamesOfAnUnexpectedTypeCountAsMissing(t *testing.T) {
+	odd := map[string]any{"preferred_username": 7, "name": map[string]any{"a": "b"}}
+	for _, c := range []struct {
+		name        string
+		userInfo    map[string]any
+		username    string
+		displayName string
+	}{
+		{"userinfo has them", map[string]any{"sub": "sub-1", "preferred_username": "ada", "name": "Ada Lovelace"}, "ada", "Ada Lovelace"},
+		{"userinfo has them wrong too", map[string]any{"sub": "sub-1", "preferred_username": []string{"ada"}, "name": 7}, "grace", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			idp := newIssuer(t)
+			idp.extra = odd
+			idp.userInfo = func() (int, map[string]any) { return 200, c.userInfo }
+			f := start(t, "", withProvider(idp, nil))
+			for range 2 {
+				if status := f.statusThroughProvider(); status != 303 {
+					t.Fatalf("signing in: %d", status)
+				}
+			}
+			if user, err := f.store.UserByName(context.Background(), c.username); err != nil || user.DisplayName != c.displayName {
+				t.Fatalf("%+v, %v", user, err)
+			}
+		})
+	}
+}
+
 func TestAFailingUserInfoLeavesTheRole(t *testing.T) {
 	status := 200
 	idp := newIssuer(t)
