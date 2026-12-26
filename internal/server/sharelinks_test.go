@@ -660,11 +660,17 @@ func TestTheJoinPage(t *testing.T) {
 	res, page := get(p.f, "/join/"+linkID(1))
 	policy := res.Header.Get("Content-Security-Policy")
 	if res.StatusCode != 200 || res.Header.Get("Referrer-Policy") != "no-referrer" || res.Header.Get("Cache-Control") != "no-store" ||
-		policy != "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'none'; base-uri 'none'" {
+		policy != "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; form-action 'none'; base-uri 'none'" {
 		t.Fatalf("the page: %d %v", res.StatusCode, res.Header)
 	}
-	if strings.Contains(page, "<script") || strings.Contains(page, "<form") || !strings.Contains(page, p.f.cfg.PublicURL) || !strings.Contains(page, "Ask whoever runs this server for an account") {
+	if strings.Count(page, "<script") != 1 || !strings.Contains(page, `<script src="/assets/join.js`) || strings.Contains(page, "<form") || !strings.Contains(page, p.f.cfg.PublicURL) || !strings.Contains(page, "Ask whoever runs this server for an account") {
 		t.Fatalf("the page:\n%s", page)
+	}
+	if res, script := get(p.f, "/assets/join.js"); res.StatusCode != 200 || res.Header.Get("Content-Type") != "text/javascript; charset=utf-8" || !strings.Contains(script, "brainspace://join?link=") {
+		t.Fatalf("the script: %d %v", res.StatusCode, res.Header)
+	}
+	if res, _ := get(p.f, "/login"); strings.Contains(res.Header.Get("Content-Security-Policy"), "script-src") {
+		t.Fatal("the sign-in page may run scripts")
 	}
 	if _, unknown := get(p.f, "/join/"+linkID(2)); unknown != page {
 		t.Fatal("the page tells whether a link exists")

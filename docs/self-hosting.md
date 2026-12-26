@@ -297,7 +297,7 @@ or a linked provider proves the window), and sets a first password for an accoun
 shows what the account's own decks hold, deck by deck, against the quota (also as JSON at
 `/api/v1/account/storage`); `/account/decks` lists the decks the account owns and the ones shared with it, with
 their members, and leaves a deck or ends sharing with a member, as
-`DELETE /api/v1/docs/{doc}/members/{name}` does. No JavaScript is needed anywhere.
+`DELETE /api/v1/docs/{doc}/members/{name}` does. No JavaScript is needed anywhere on these pages.
 
 For administrators, on the command line:
 
@@ -472,6 +472,9 @@ how to get an account here.
 - A link is `<PUBLIC_URL>/join/<id>#<secret>`. Browsers and the app never send the part after `#`: the server gets a
   proof derived from it and keeps only the proof's hash, and the space's keys only sealed. So you cannot open a space or
   recover a link; the owner makes a new one. Your proxy's log shows `/join/<id>` without the secret.
+- The page a link opens in a browser has a small script, `/assets/join.js`, that reads the part after `#` to open the app
+  or copy the link. The page's policy lets it send nothing. Whoever controls the server could serve another script, so
+  someone who does not trust the server pastes the link into the app instead of opening it.
 - Whoever has the whole link and an account can join, for reading or for editing as the link says. The owner can give a
   link an end and a number of uses, and revoke it. Who joined stays a member until the owner removes them.
 - When the owner removes a member, all links of that space stop working, because the removed person knows them; when a

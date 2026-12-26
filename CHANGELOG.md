@@ -13,6 +13,8 @@
   signing out at a provider. Deleting an account at once ends at a page that says so.
 - The sign-in, account and invite pages take over the app's current colors and type and have icons too; the storage
   page shows a bar. The icons are lucide's, with their license in `/licenses/third-party/lucide` of the image.
+- The page of a share link (`/join/{id}`) is new: an animated scene, far less text, and a button that opens the app
+  with the link on a Mac, or copies the link elsewhere. It is the only page with a script, which the page's policy lets send nothing.
 - Shared spaces (feature `shared-spaces`): documents named `s-<uuid>` are accepted wherever `d-<uuid>` is.
 - Share links (feature `share-links`): the owner of a document makes links that let people with an account join it, with
   a role, an optional end and a number of uses (`/api/v1/docs/{doc}/links`, `/api/v1/links/{id}`), and `/join/{id}` tells
