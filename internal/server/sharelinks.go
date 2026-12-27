@@ -261,7 +261,7 @@ var _ = must(pages.Parse(`
 <div role="status">
 <p class="small" id="paste" hidden>In BrainSpace on your computer, choose <strong>Join a shared space…</strong> and paste the link.</p>
 <p class="small" id="byhand" hidden>Copy this page’s whole address from the address bar.</p>
-<p class="small" id="cut" hidden>The end of this link is missing. Ask for the whole link.</p>
+<p class="small" id="cut" hidden>This link is not complete, or has something extra at its end. Check it, or ask for the whole link.</p>
 </div>
 <script src="/assets/join.js?v={{.Look}}"></script>
 <noscript><p class="small">Copy this page’s whole address. In BrainSpace, choose <strong>Join a shared space…</strong> and paste it.</p></noscript>
