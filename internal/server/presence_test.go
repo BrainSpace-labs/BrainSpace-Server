@@ -151,7 +151,7 @@ func TestPresenceLeavesRoomForDocEvents(t *testing.T) {
 	ch, stop := h.listen(1)
 	defer stop()
 	for range streamBuffer {
-		h.relay([]int64{1}, event{kind: "presence", data: "{}"})
+		h.send([]int64{1}, event{kind: "presence", data: "{}"})
 	}
 	h.tell([]int64{1}, deck)
 	if len(ch) != streamBuffer/2+1 {
