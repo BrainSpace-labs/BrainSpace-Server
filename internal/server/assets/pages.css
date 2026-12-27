@@ -84,7 +84,7 @@ main.account { max-width: none; display: grid; grid-template-columns: 12.5rem mi
 .setting .description { margin: 0; color: var(--muted); font-size: 0.88rem; line-height: 1.55; font-weight: 400; }
 .controls { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 0.6rem; min-width: 0; max-width: 23rem; }
 form.setting > .controls { width: 23rem; }
-.controls [data-slot='input'] { flex: 1; min-width: 12rem; height: 2.25rem; }
+.controls [data-slot='input'] { flex: 1; min-width: 12rem; }
 .entry { grid-template-columns: auto minmax(0, 1fr) auto; gap: 1.0667rem; padding: 1.0667rem 0; }
 .entry .label { gap: 0.15rem; }
 .entry .mark, .empty .mark { background: var(--surface-2); color: var(--muted); }
@@ -257,7 +257,7 @@ main:has(.invite) > .brand { display: none; }
 .join > * { transition: translate 0.15s, background-color 0.15s; }
 .join > :hover { translate: 0 -2px; }
 .join > :active { translate: 0 1px; }
-.join > #open { grid-column: 1 / -1; height: 3rem; font-size: 1.05rem; }
+.join > #open { grid-column: 1 / -1; }
 .join > #copy[hidden] ~ a { grid-column: 1 / -1; }
 .join > .done { color: var(--good); }
 .invite [hidden] { display: none; }
