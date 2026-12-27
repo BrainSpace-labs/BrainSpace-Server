@@ -487,14 +487,24 @@ func parseQuota(value string) (*int64, bool) {
 	return &bytes, true
 }
 
-// auditPage reads the page of the audit log the address names with before.
+// auditBefore reads the event the page of the audit log starts before, from the address or a form of the page;
+// 0, the newest page, for anything else.
+func auditBefore(r *http.Request) int64 {
+	before, err := strconv.ParseInt(r.FormValue("before"), 10, 64)
+	if err != nil {
+		return 0
+	}
+	return max(before, 0)
+}
+
+// auditPage reads the page of the audit log the request names with before.
 func (s *Server) auditPage(r *http.Request) (auditPage, error) {
 	if s.cfg.AuditRetention == 0 {
 		return auditPage{}, nil
 	}
 	page := auditPage{Kept: true, Days: days(s.cfg.AuditRetention)}
-	page.Before, _ = strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
-	entries, err := s.store.Audit(r.Context(), s.auditSince(), max(page.Before, 0), auditPageSize+1)
+	page.Before = auditBefore(r)
+	entries, err := s.store.Audit(r.Context(), s.auditSince(), page.Before, auditPageSize+1)
 	if err != nil {
 		return page, err
 	}

@@ -43,6 +43,8 @@
   under the old key. Members get 403; an image that is not there answers 204, so a retry is safe.
   A file that cannot be removed at once is noted in the new table `media_file_cleanup`; the server tries again at its
   start and every hour until the file is gone.
+- A negative or unreadable `before` in the address of the administration page shows the newest page of the audit log
+  as such.
 
 ## 0.3.0 (2026-12-02)
 
