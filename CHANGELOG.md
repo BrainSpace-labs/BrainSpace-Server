@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2026-12-27)
 
 - Shared spaces (feature `shared-spaces`): documents named `s-<uuid>` are accepted wherever `d-<uuid>` is.
 - Share links (feature `share-links`): the owner of a document makes links that let people with an account join it, with
@@ -24,6 +24,7 @@
   under the old key. Members get 403; an image that is not there answers 204, so a retry is safe.
   A file that cannot be removed at once is noted in the new table `media_file_cleanup`; the server tries again at its
   start and every hour until the file is gone.
+- `modernc.org/sqlite` 1.64.0.
 
 ## 0.3.0 (2026-12-02)
 
