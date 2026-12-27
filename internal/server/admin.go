@@ -373,7 +373,7 @@ func (s *Server) adminData(r *http.Request, user *store.User, cookie string) (pa
 	order := accountSort(r.FormValue("sort"))
 	sortAccounts(users, usage, order)
 	data := pageData{Title: "Administration", Nav: "admin", Name: user.Name, Avatar: avatarOf(user), CSRF: csrfToken(cookie), IsAdmin: true,
-		Admin: &adminPage{Overview: overviewOf(users, usage), Sort: order, Sorts: sortLinks(order), CSRF: csrfToken(cookie), Self: user.ID, SelfEmail: user.Email, PublicURL: s.cfg.PublicURL,
+		Admin: &adminPage{Overview: overviewOf(users, usage), Sort: order, CSRF: csrfToken(cookie), Self: user.ID, SelfEmail: user.Email, PublicURL: s.cfg.PublicURL,
 			Local: s.cfg.Auth.Local.Enabled, Registration: registrationText(s.cfg.Auth.Local.Registration), Mail: s.cfg.Mail.Enabled(), MailHost: s.cfg.Mail.Host,
 			InviteLinks: s.cfg.Auth.Local.Registration.InviteLinks(), InviteDays: strconv.Itoa(defaultInviteDays), InviteQuota: "default"}}
 	for _, p := range s.cfg.Auth.OIDC.Providers {
@@ -414,6 +414,7 @@ func (s *Server) adminData(r *http.Request, user *store.User, cookie string) (pa
 	if data.Admin.Audit, err = s.auditPage(r); err != nil {
 		return pageData{}, err
 	}
+	data.Admin.Sorts = sortLinks(order, data.Admin.Audit.Before)
 	settings := data.Admin
 	settings.MaxUpload = quotaText(s.cfg.MaxUploadBytes)
 	settings.DefaultQuota = quotaText(s.cfg.QuotaBytes)

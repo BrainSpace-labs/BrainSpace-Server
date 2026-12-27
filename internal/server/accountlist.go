@@ -2,7 +2,9 @@ package server
 
 import (
 	"cmp"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -31,12 +33,20 @@ func accountSort(value string) string {
 	return sortStorage
 }
 
-func sortLinks(current string) []adminSort {
-	return []adminSort{
-		{Label: "Storage", Href: "/admin#accounts", On: current == sortStorage},
-		{Label: "Name", Href: "/admin?sort=" + sortName + "#accounts", On: current == sortName},
-		{Label: "Last sign-in", Href: "/admin?sort=" + sortSignIn + "#accounts", On: current == sortSignIn},
+// sortLinks keeps the page of the audit log, which starts before the given event, or is the newest for 0.
+func sortLinks(current string, before int64) []adminSort {
+	link := func(label, order string) adminSort {
+		query := url.Values{}
+		if before > 0 {
+			query.Set("before", strconv.FormatInt(before, 10))
+		}
+		if order != sortStorage {
+			query.Set("sort", order)
+		}
+		address := url.URL{Path: "/admin", RawQuery: query.Encode(), Fragment: "accounts"}
+		return adminSort{Label: label, Href: address.String(), On: current == order}
 	}
+	return []adminSort{link("Storage", sortStorage), link("Name", sortName), link("Last sign-in", sortSignIn)}
 }
 
 // SortQuery keeps the order in links, forms and redirects of the page; empty for the default.

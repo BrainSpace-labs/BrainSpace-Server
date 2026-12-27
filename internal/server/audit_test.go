@@ -138,6 +138,12 @@ func TestTheAdminPageListsTheAuditLog(t *testing.T) {
 			if status != 200 || !strings.Contains(sorted, ">event 0<") || strings.Contains(sorted, ">event 54<") || !strings.Contains(sorted, `class="on" aria-current="true">Name<`) {
 				t.Fatalf("the older page with the accounts by name: %d\n%s", status, sorted)
 			}
+			for _, label := range []string{"Storage", "Name", "Last sign-in"} {
+				status, resorted := get(t, window, f.server.URL+sortLink(t, sorted, label))
+				if status != 200 || !strings.Contains(resorted, ">event 0<") || strings.Contains(resorted, ">event 54<") || !strings.Contains(resorted, `class="on" aria-current="true">`+label+"<") {
+					t.Fatalf("the older page after sorting by %s: %d\n%s", label, status, resorted)
+				}
+			}
 			status, page = get(t, window, f.server.URL+olderLink(t, page))
 			if status != 200 || !strings.Contains(page, `class="warning">event 0<`) || !strings.Contains(page, ">event 5<") ||
 				strings.Contains(page, ">event 6<") || !strings.Contains(page, ">Newest<") || strings.Contains(page, ">Older<") {
@@ -152,6 +158,15 @@ func olderLink(t *testing.T, page string) string {
 	link := regexp.MustCompile(`href="(/admin\?[^"#]*before=[^"#]+)#audit">Older`).FindStringSubmatch(page)
 	if link == nil {
 		t.Fatalf("no link to older events\n%s", page)
+	}
+	return html.UnescapeString(link[1])
+}
+
+func sortLink(t *testing.T, page, label string) string {
+	t.Helper()
+	link := regexp.MustCompile(`href="(/admin[^"#]*)#accounts"[^>]*>` + label + "<").FindStringSubmatch(page)
+	if link == nil {
+		t.Fatalf("no link to sort by %s\n%s", label, page)
 	}
 	return html.UnescapeString(link[1])
 }
