@@ -3,8 +3,8 @@
 
 /* What the shadcn components start from; they style themselves in the layers above it */
 @layer chatBase {
-  :global([data-slot]) { border: 0 solid var(--border); }
-  :global(button[data-slot]), :global(input[data-slot]), :global(textarea[data-slot]) {
+  [data-slot] { border: 0 solid var(--border); }
+  button[data-slot], input[data-slot], textarea[data-slot] {
     font: inherit;
     color: inherit;
     background: transparent;
@@ -13,6 +13,6 @@
     padding: 0;
     cursor: pointer;
   }
-  :global(input[data-slot]), :global(textarea[data-slot]) { cursor: text; }
-  :global(button[data-slot]:disabled) { cursor: default; }
+  input[data-slot], textarea[data-slot] { cursor: text; }
+  button[data-slot]:disabled { cursor: default; }
 }

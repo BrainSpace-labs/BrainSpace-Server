@@ -1,0 +1,63 @@
+@layer chatBase, chatControls, chatElements, chatViews;
+@layer chatControls.base, chatControls.composed;
+
+@layer chatControls.composed {
+.dropdownMenuContent {
+  z-index: 50;
+  max-height: var(--radix-dropdown-menu-content-available-height);
+  min-width: 8rem;
+  transform-origin: var(--radix-dropdown-menu-content-transform-origin);
+  overflow-x: hidden;
+  overflow-y: auto;
+  border-radius: .6rem;
+  border: 1px solid var(--border);
+  background-color: var(--surface);
+  padding: 0.25rem;
+  color: var(--text);
+  box-shadow: 0 4px 6px #0000001a;
+  &[data-state=closed] { animation: exit .15s ease-in; }
+  &[data-state=open] { animation: enter .2s ease-out; }
+}
+
+.dropdownMenuItem {
+  position: relative;
+  display: flex;
+  cursor: default;
+  align-items: center;
+  gap: 0.5rem;
+  border-radius: .4rem;
+  padding-inline: 0.5rem;
+  padding-block: 0.375rem;
+  font-size: .875rem;
+  outline: none;
+  user-select: none;
+  &:focus { background-color: var(--surface-2); color: var(--text); }
+  &[data-disabled] { pointer-events: none; opacity: 0.5; }
+  &[data-inset] { padding-left: 2rem; }
+  &[data-variant=destructive] { color: var(--again); }
+  &[data-variant=destructive]:focus { background-color: color-mix(in srgb, var(--again) 10%, transparent); color: var(--again); }
+  & svg { pointer-events: none; flex-shrink: 0; }
+  :where(& svg) { width: 1rem; height: 1rem; color: var(--muted); }
+  &[data-variant=destructive] svg { color: var(--again); }
+}
+
+.dropdownMenuLabel {
+  padding-inline: 0.5rem;
+  padding-block: 0.375rem;
+  font-size: .75rem;
+  font-weight: 600;
+  color: var(--muted);
+  &[data-inset] { padding-left: 2rem; }
+}
+
+.dropdownMenuSeparator {
+  margin-inline: -0.25rem;
+  margin-block: 0.25rem;
+  height: 1px;
+  background-color: var(--border);
+}
+
+@keyframes enter { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
+
+@keyframes exit { to { opacity: 0; } }
+}
