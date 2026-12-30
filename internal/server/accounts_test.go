@@ -142,6 +142,11 @@ func TestProviderAllowLists(t *testing.T) {
 		{"a group the claim lists", "grace@example.org", true, groups("staff", "brainspace"), nil, brainspace, 303},
 		{"a claim of that value", "", nil, map[string]any{"groups": "brainspace"}, nil, brainspace, 303},
 		{"groups without it", "grace@example.org", true, groups("staff"), nil, brainspace, 403},
+		{"a role Zitadel grants", "", nil, map[string]any{"groups": map[string]any{"brainspace": map[string]any{"123": "example.org"}}}, nil, brainspace, 303},
+		{"a list of such roles", "", nil, map[string]any{"groups": []any{map[string]any{"brainspace": map[string]any{"123": "example.org"}}}}, nil, brainspace, 303},
+		{"another role Zitadel grants", "", nil, map[string]any{"groups": map[string]any{"staff": map[string]any{"brainspace": "example.org"}}}, nil, brainspace, 403},
+		{"a role no organization grants", "", nil, map[string]any{"groups": map[string]any{"brainspace": map[string]any{}}}, nil, brainspace, 403},
+		{"an object that switches it off", "", nil, map[string]any{"groups": map[string]any{"brainspace": false}}, nil, brainspace, 403},
 		{"no such claim", "grace@example.org", true, nil, nil, brainspace, 403},
 		{"both, one missing", "grace@example.org", true, nil, []string{"example.org"}, brainspace, 403},
 	}
