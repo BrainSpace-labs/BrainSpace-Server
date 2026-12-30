@@ -31,6 +31,8 @@ func readProfile(claims map[string]any) (profileClaims, error) {
 	return profile, json.Unmarshal(encoded, &profile)
 }
 
+var errUserInfo = errors.New("the provider's userinfo cannot be read")
+
 // addUserInfo adds the claims the provider leaves out of the identity token and gives only at its userinfo
 // endpoint, as Zitadel does by default. What the identity token has is never replaced. The names matter only to a new account.
 func (s *Server) addUserInfo(ctx context.Context, p *oidcProvider, token *oauth2.Token, subject string, isNew bool, claims map[string]any) error {
@@ -41,12 +43,12 @@ func (s *Server) addUserInfo(ctx context.Context, p *oidcProvider, token *oauth2
 	}
 	found, err := p.fetchUserInfo(ctx, token, subject)
 	if err != nil {
+		s.log.Warn(errUserInfo.Error(), "provider", p.config.ID, "error", shortened(err.Error()))
 		// a new account would be called "user" for good
 		isNameless := isNew && lacksText(claims, "preferred_username")
 		if isNameless || decidesByMissing(p.config, claims, addressMissing) {
-			return err
+			return errUserInfo
 		}
-		s.log.Warn("the provider's userinfo cannot be read; signing in without it", "provider", p.config.ID, "error", err)
 		return nil
 	}
 	for _, name := range missing {
@@ -77,6 +79,15 @@ func (p *oidcProvider) fetchUserInfo(ctx context.Context, token *oauth2.Token, s
 		return nil, fmt.Errorf("userinfo: %w", err)
 	}
 	return claims, nil
+}
+
+// shortened keeps an error readable that holds the whole page a provider or a proxy answered with.
+func shortened(text string) string {
+	const limit = 200
+	if runes := []rune(text); len(runes) > limit {
+		return string(runes[:limit]) + "…"
+	}
+	return text
 }
 
 func lacks(claims map[string]any, name string) bool {

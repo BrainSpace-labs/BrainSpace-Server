@@ -267,3 +267,15 @@ func TestTheDisplayNameOfANewAccount(t *testing.T) {
 		t.Fatalf("a later sign-in set the display name again: %q", grace.DisplayName)
 	}
 }
+
+func TestTheAnswerOfAFailingUserInfoStaysOutOfTheAuditLog(t *testing.T) {
+	idp := profileOnlyAtUserInfo(t, 502, map[string]any{"page": strings.Repeat("bad gateway ", 1000)})
+	f := start(t, "", withProvider(idp, nil))
+	if status := f.statusThroughProvider(); status != 401 {
+		t.Fatalf("signing in: %d", status)
+	}
+	audited := f.audited()
+	if !strings.Contains(audited, "reason="+errUserInfo.Error()+"\n") || strings.Contains(audited, "bad gateway") {
+		t.Fatalf("audited:\n%.500s", audited)
+	}
+}
