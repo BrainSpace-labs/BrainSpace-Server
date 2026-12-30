@@ -440,6 +440,11 @@ CREATE TABLE media_file_cleanup (
   last_error TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (doc_pk, media_id)
 );
+`, `
+-- the key uploads have to be sealed with, empty while no owner has stored one. It stays when the owner changes.
+ALTER TABLE docs ADD COLUMN current_key TEXT NOT NULL DEFAULT '';
+UPDATE docs SET current_key = COALESCE((SELECT k.key_id FROM doc_keys k WHERE k.doc_pk = docs.pk AND k.user_id = docs.owner_id
+  ORDER BY k.created_at DESC, k.key_id LIMIT 1), '');
 `}
 
 func (s *Store) migrate(ctx context.Context) error {
@@ -2071,6 +2076,31 @@ var ErrQuota = errors.New("the owner's storage is full")
 // ErrSnapshot is returned for deleting a snapshot as if it were one update.
 var ErrSnapshot = errors.New("a snapshot")
 
+// ErrKeyOutdated is returned for a write sealed with a key that is not the document's current one.
+var ErrKeyOutdated = errors.New("the document has a newer key")
+
+// checkKey refuses a write sealed with another key than the document's current one: a removed member may still have
+// an older key. An empty keyID and a document without a current key are not checked. To hold until a transaction
+// ends, it has to run after the document's row is locked, as PutDocKeys does.
+func (s *Store) checkKey(ctx context.Context, db queryer, doc *Doc, keyID string) error {
+	if keyID == "" {
+		return nil
+	}
+	var current string
+	if err := s.row(ctx, db, `SELECT current_key FROM docs WHERE pk = ?`, doc.PK).Scan(&current); err != nil {
+		return notFound(err)
+	}
+	if current != "" && current != keyID {
+		return ErrKeyOutdated
+	}
+	return nil
+}
+
+// CheckKey tells whether a write sealed with keyID may be stored; ErrKeyOutdated when the document has a newer key.
+func (s *Store) CheckKey(ctx context.Context, doc *Doc, keyID string) error {
+	return s.checkKey(ctx, s.db, doc, keyID)
+}
+
 // reserve checks, in the transaction that stores them, that the document's owner may store size more bytes; the
 // owner's own quota (users.quota_bytes) takes the place of defaultQuota, 0 is no limit. The owner's row stays locked
 // until the transaction ends, so two uploads cannot both take the last room.
@@ -2104,8 +2134,10 @@ func (s *Store) fits(ctx context.Context, tx *sql.Tx, doc *Doc, size, defaultQuo
 	return nil
 }
 
-// AddUpdate appends an update and returns its number; ErrQuota when it does not fit into the owner's quota (the server's default passed in).
-func (s *Store) AddUpdate(ctx context.Context, doc *Doc, data []byte, defaultQuota int64) (int64, error) {
+// AddUpdate appends an update and returns its number; ErrQuota when it does not fit into the owner's quota (the
+// server's default passed in), ErrKeyOutdated when it is sealed with a key that is not the document's current one
+// (keyID empty: not checked).
+func (s *Store) AddUpdate(ctx context.Context, doc *Doc, keyID string, data []byte, defaultQuota int64) (int64, error) {
 	var seq int64
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		if err := s.reserve(ctx, tx, doc, int64(len(data)), defaultQuota); err != nil {
@@ -2113,6 +2145,9 @@ func (s *Store) AddUpdate(ctx context.Context, doc *Doc, data []byte, defaultQuo
 		}
 		if err := s.row(ctx, tx, `UPDATE docs SET last_seq = last_seq + 1, bytes = bytes + ? WHERE pk = ? RETURNING last_seq`, len(data), doc.PK).Scan(&seq); err != nil {
 			return notFound(err)
+		}
+		if err := s.checkKey(ctx, tx, doc, keyID); err != nil {
+			return err
 		}
 		_, err := s.exec(ctx, tx, `INSERT INTO doc_updates (doc_pk, seq, data, created_at) VALUES (?, ?, ?, ?)`, doc.PK, seq, data, now())
 		return err
@@ -2186,12 +2221,16 @@ func (s *Store) UpdatesSize(ctx context.Context, doc *Doc, upto int64) (int64, e
 
 // Snapshot replaces the updates up to a number by one that holds them all; ErrQuota when it holds more than they
 // did and the difference does not fit into the owner's quota. One that holds less is always taken: it gives room back.
-func (s *Store) Snapshot(ctx context.Context, doc *Doc, upto int64, data []byte, defaultQuota int64) error {
+// ErrKeyOutdated as for AddUpdate.
+func (s *Store) Snapshot(ctx context.Context, doc *Doc, keyID string, upto int64, data []byte, defaultQuota int64) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		if err := s.lockOwner(ctx, tx, doc); err != nil {
 			return err
 		}
 		if err := s.lockDoc(ctx, tx, doc.PK); err != nil {
+			return err
+		}
+		if err := s.checkKey(ctx, tx, doc, keyID); err != nil {
 			return err
 		}
 		freed, n, err := s.deleteUpdates(ctx, tx, doc, upto)
@@ -2261,14 +2300,17 @@ func (s *Store) HasMedia(ctx context.Context, docPK int64, id string) (bool, err
 }
 
 // AddMedia notes an image that was stored; false when it was there already, ErrQuota when it does not fit into the
-// owner's quota.
-func (s *Store) AddMedia(ctx context.Context, doc *Doc, id string, size, defaultQuota int64) (bool, error) {
+// owner's quota, ErrKeyOutdated as for AddUpdate.
+func (s *Store) AddMedia(ctx context.Context, doc *Doc, keyID, id string, size, defaultQuota int64) (bool, error) {
 	added := false
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		if err := s.lockOwner(ctx, tx, doc); err != nil {
 			return err
 		}
 		if err := s.lockDoc(ctx, tx, doc.PK); err != nil {
+			return err
+		}
+		if err := s.checkKey(ctx, tx, doc, keyID); err != nil {
 			return err
 		}
 		var n int
@@ -2333,9 +2375,12 @@ type DocKey struct {
 	Wrapped []byte
 }
 
-// DocKeys returns the member's copies of the document's keys, newest first: the first is the one to write with.
+// keyOrder puts the document's current key first and the others after it, the newest first.
+const keyOrder = ` ORDER BY CASE WHEN key_id = (SELECT current_key FROM docs WHERE pk = doc_pk) THEN 0 ELSE 1 END, created_at DESC, key_id`
+
+// DocKeys returns the member's copies of the document's keys in keyOrder: the first is the one to write with.
 func (s *Store) DocKeys(ctx context.Context, doc *Doc, userID int64) ([]DocKey, error) {
-	rows, err := s.db.QueryContext(ctx, s.q(`SELECT key_id, wrapped FROM doc_keys WHERE doc_pk = ? AND user_id = ? ORDER BY created_at DESC, key_id`), doc.PK, userID)
+	rows, err := s.db.QueryContext(ctx, s.q(`SELECT key_id, wrapped FROM doc_keys WHERE doc_pk = ? AND user_id = ?`+keyOrder), doc.PK, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -2351,6 +2396,14 @@ func (s *Store) DocKeys(ctx context.Context, doc *Doc, userID int64) ([]DocKey, 
 	return out, rows.Err()
 }
 
+// nextKeyTime is the age for a key that is new to the document: after all its others, even within a millisecond or
+// after the clock went back. The caller has the document locked.
+func (s *Store) nextKeyTime(ctx context.Context, db queryer, docPK int64) (int64, error) {
+	var newest int64
+	err := s.row(ctx, db, `SELECT COALESCE(MAX(created_at), 0) FROM doc_keys WHERE doc_pk = ?`, docPK).Scan(&newest)
+	return max(now(), newest+1), err
+}
+
 func (s *Store) putDocKey(ctx context.Context, db queryer, docPK, userID int64, keyID string, wrapped []byte, at int64) error {
 	// the key's age is the same for every member, so all write with the same one
 	var created int64
@@ -2364,25 +2417,33 @@ func (s *Store) putDocKey(ctx context.Context, db queryer, docPK, userID int64, 
 	return err
 }
 
-// PutDocKeys stores copies of a document's keys, each wrapped for a member, by user id. The document's links hold the
-// keys of the time they were made, so a key that is new to the owner ends them.
+// PutDocKeys stores copies of a document's keys, each wrapped for a member, by user id. A key that is new to the owner
+// becomes the current one, and it ends the document's links, which hold the keys of the time they were made.
 func (s *Store) PutDocKeys(ctx context.Context, doc *Doc, keyID string, wrapped map[int64][]byte) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		if err := s.lockDoc(ctx, tx, doc.PK); err != nil {
 			return err
 		}
-		if _, own := wrapped[doc.OwnerID]; own {
-			known, err := s.exists(ctx, tx, `SELECT 1 FROM doc_keys WHERE doc_pk = ? AND user_id = ? AND key_id = ?`, doc.PK, doc.OwnerID, keyID)
+		var owner int64
+		if err := s.row(ctx, tx, `SELECT owner_id FROM docs WHERE pk = ?`, doc.PK).Scan(&owner); err != nil {
+			return err
+		}
+		newToOwner := false
+		if _, own := wrapped[owner]; own {
+			known, err := s.exists(ctx, tx, `SELECT 1 FROM doc_keys WHERE doc_pk = ? AND user_id = ? AND key_id = ?`, doc.PK, owner, keyID)
 			if err != nil {
 				return err
 			}
-			if !known {
+			if newToOwner = !known; newToOwner {
 				if _, err := s.deleteLinks(ctx, tx, doc.PK, `TRUE`); err != nil {
 					return err
 				}
 			}
 		}
-		at := now()
+		at, err := s.nextKeyTime(ctx, tx, doc.PK)
+		if err != nil {
+			return err
+		}
 		for userID, data := range wrapped {
 			var member int
 			if err := s.row(ctx, tx, `SELECT (SELECT COUNT(*) FROM doc_members WHERE doc_pk = ? AND user_id = ?) + (SELECT COUNT(*) FROM doc_invitations WHERE doc_pk = ? AND user_id = ?)`, doc.PK, userID, doc.PK, userID).Scan(&member); err != nil {
@@ -2395,8 +2456,20 @@ func (s *Store) PutDocKeys(ctx context.Context, doc *Doc, keyID string, wrapped 
 				return err
 			}
 		}
+		if newToOwner {
+			return s.makeCurrent(ctx, tx, doc.PK, keyID)
+		}
 		return nil
 	})
+}
+
+// makeCurrent makes a stored key the document's current one, unless it is older than the current one: a new owner may
+// only now store their copy of a key from before a member was removed.
+func (s *Store) makeCurrent(ctx context.Context, tx *sql.Tx, docPK int64, keyID string) error {
+	_, err := s.exec(ctx, tx, `UPDATE docs SET current_key = ? WHERE pk = ? AND NOT EXISTS (
+		SELECT 1 FROM doc_keys k JOIN doc_keys c ON c.doc_pk = k.doc_pk
+		WHERE k.doc_pk = docs.pk AND k.key_id = ? AND c.key_id = docs.current_key AND k.created_at < c.created_at)`, keyID, docPK, keyID)
+	return err
 }
 
 // Member is someone a document is shared with, or its owner.
@@ -2460,7 +2533,10 @@ func (s *Store) Share(ctx context.Context, doc *Doc, userID int64, role string, 
 }
 
 func (s *Store) putDocKeys(ctx context.Context, tx queryer, docPK, userID int64, keys []DocKey) error {
-	at := now()
+	at, err := s.nextKeyTime(ctx, tx, docPK)
+	if err != nil {
+		return err
+	}
 	for _, k := range keys {
 		if err := s.putDocKey(ctx, tx, docPK, userID, k.ID, k.Wrapped, at); err != nil {
 			return err

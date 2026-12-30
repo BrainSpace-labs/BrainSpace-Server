@@ -90,7 +90,7 @@ func TestInfoTellsNoVersion(t *testing.T) {
 	if !strings.Contains(info, `"registration":false,"registrationMode":"closed"`) {
 		t.Fatalf("info has no registration mode: %s", info)
 	}
-	if !strings.Contains(info, `"features":["share","events","snapshot-owner","oidc-pkce","logout-all","clients","events-ticket","presence","account","sessions","collab","write-limits","login-hint","oidc-available","identities","roles","transfer-ownership","backchannel-logout","account-data","registration-mode","display-name","deletion-delay","invitation-name","shared-spaces","share-links","member-proof","doc-delete","media-delete","socket"]`) {
+	if !strings.Contains(info, `"features":["share","events","snapshot-owner","oidc-pkce","logout-all","clients","events-ticket","presence","account","sessions","collab","write-limits","login-hint","oidc-available","identities","roles","transfer-ownership","backchannel-logout","account-data","registration-mode","display-name","deletion-delay","invitation-name","shared-spaces","share-links","member-proof","doc-delete","media-delete","socket","key-fence"]`) {
 		t.Fatalf("info lists other features: %s", info)
 	}
 }
@@ -463,7 +463,7 @@ func TestASnapshotCountsAgainstTheQuota(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := f.store.Snapshot(context.Background(), doc, 2, bytes.Repeat([]byte("s"), 1<<20), f.cfg.QuotaBytes); !errors.Is(err, store.ErrQuota) {
+			if err := f.store.Snapshot(context.Background(), doc, "", 2, bytes.Repeat([]byte("s"), 1<<20), f.cfg.QuotaBytes); !errors.Is(err, store.ErrQuota) {
 				t.Fatalf("a snapshot over the quota in the store: %v", err)
 			}
 			if got := ada.updates(deck, 0); len(got) != 2 || usage() != before {
@@ -550,7 +550,7 @@ func TestASecondUploadKeepsTheStoredImage(t *testing.T) {
 				t.Fatal(err)
 			}
 			// as an upload that passed the first check before the first one was noted
-			if added, err := f.srv.place(t.Context(), doc, id, later, 19); err != nil || added {
+			if added, err := f.srv.place(t.Context(), doc, "", id, later, 19); err != nil || added {
 				t.Fatalf("placing it again: %v %v", added, err)
 			}
 			if got := ada.expect(200, "GET", "/docs/"+deck+"/media/"+id, nil); string(got) != "first bytes" {
