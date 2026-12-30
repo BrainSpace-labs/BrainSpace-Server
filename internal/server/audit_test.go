@@ -166,8 +166,11 @@ func olderLink(t *testing.T, page string) string {
 func TestTheAuditLogKeepsItsPageAfterAnAction(t *testing.T) {
 	for name, database := range databases(t) {
 		t.Run(name, func(t *testing.T) {
-			f := start(t, database, nil)
+			f := start(t, database, func(c *config.Config) { c.Auth.Local.Registration = config.RegistrationApproval })
 			f.addUser("bob", "bob's password here")
+			if _, err := f.store.Register(context.Background(), store.Registration{Name: "wendy", Email: "wendy@example.org", Pending: true}); err != nil {
+				t.Fatal(err)
+			}
 			for i := range auditPageSize + 5 {
 				if err := f.store.AddAudit(context.Background(), store.AuditEntry{At: time.Now().Add(-time.Hour), Level: "INFO", Event: "event " + strconv.Itoa(i)}); err != nil {
 					t.Fatal(err)
@@ -175,10 +178,18 @@ func TestTheAuditLogKeepsItsPageAfterAnAction(t *testing.T) {
 			}
 			window, _ := f.withAdmin()
 			_, page := get(t, window, f.server.URL+"/admin")
+			if status, answer, _ := post(t, window, f.server.URL+"/admin/invite", url.Values{"csrf": {formValue(page, "csrf")}, "days": {"1"}}); status != 200 {
+				t.Fatalf("making an invite link: %d\n%s", status, answer)
+			}
 			_, older := get(t, window, f.server.URL+olderLink(t, page))
 			before := formValue(older, "before")
 			if before == "" {
 				t.Fatalf("no form keeps the page\n%s", older)
+			}
+			for _, action := range []string{"approve", "reject", "quota", "password", "disable", "delete", "users", "invite", "invite/withdraw", "mail"} {
+				if !strings.Contains(older, `action="/admin/`+action+`"`) {
+					t.Errorf("the page has no form for %s", action)
+				}
 			}
 			for _, form := range regexp.MustCompile(`(?s)<form[^>]* action="/admin.*?</form>`).FindAllString(older, -1) {
 				if formValue(form, "before") != before {
@@ -202,6 +213,7 @@ func TestTheAuditLogKeepsItsPageAfterAnAction(t *testing.T) {
 				{"/admin/quota", form("quota", "5"), 200, true},
 				{"/admin/quota", form("quota", "five"), 400, true},
 				{"/admin/disable", form("sort", "name"), 200, true},
+				{"/admin/invite", form("days", "1"), 200, true},
 				{"/admin/enable", form("before", ""), 200, false},
 				{"/admin/enable", form("before", "1&done=delete"), 200, false},
 			} {
