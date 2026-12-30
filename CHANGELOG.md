@@ -48,6 +48,11 @@
   the role or the quota, or a new account would have no user name, the sign-in fails.
 - `required_claim` and `admin_claim` match the roles of Zitadel (`urn:zitadel:iam:org:project:roles`).
 - A new account made through a provider takes the provider's `name` as its display name.
+- Uploads may carry `X-Key` (feature `key-fence`), the id of the document key the body is sealed with. Once the owner
+  has stored a newer key, an upload that names any other key gets 409 with `code` `key-outdated` and nothing is
+  stored; the app reads the keys again and seals the content again under the current one. So a device that has not
+  picked up the new key after a member was removed stores nothing more that they could read. Without the header, as
+  from older apps, an upload is not checked.
 
 ## 0.3.0 (2026-12-02)
 

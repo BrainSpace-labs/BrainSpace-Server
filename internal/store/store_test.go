@@ -169,14 +169,14 @@ func TestDeckSizes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.AddUpdate(ctx, deck, make([]byte, 100), 0); err != nil {
+	if _, err := s.AddUpdate(ctx, deck, "", make([]byte, 100), 0); err != nil {
 		t.Fatal(err)
 	}
 	progress, err := s.EnsureDoc(ctx, ada.ID, "user")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.AddUpdate(ctx, progress, make([]byte, 300), 0); err != nil {
+	if _, err := s.AddUpdate(ctx, progress, "", make([]byte, 300), 0); err != nil {
 		t.Fatal(err)
 	}
 	// a deck of ada's shared with bob counts for ada only
@@ -187,7 +187,7 @@ func TestDeckSizes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.AddUpdate(ctx, own, make([]byte, 9999), 0); err != nil {
+	if _, err := s.AddUpdate(ctx, own, "", make([]byte, 9999), 0); err != nil {
 		t.Fatal(err)
 	}
 	sizes, err := s.DeckSizes(ctx, ada.ID)
@@ -443,5 +443,44 @@ func TestTheLastSignInMigrationStartsFromTheSessions(t *testing.T) {
 	}
 	if bob, _ := s.UserByName(ctx, "bob"); !bob.LastSignIn.IsZero() {
 		t.Fatalf("bob's last sign-in: %v", bob.LastSignIn)
+	}
+}
+
+func TestTheKeyMigrationTakesTheOwnersNewestKey(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	all := migrations
+	defer func() { migrations = all }()
+	migrations = all[:slices.IndexFunc(all, func(m string) bool { return strings.Contains(m, "ADD COLUMN current_key") })]
+	s, err := Open(ctx, "", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range []string{
+		`INSERT INTO users (id, name, created_at) VALUES (1, 'ada', 1), (2, 'bob', 1)`,
+		`INSERT INTO docs (pk, id, owner_id, created_at) VALUES (1, 'keys', 1, 1), (2, 'no keys', 1, 1)`,
+		`INSERT INTO doc_keys (doc_pk, user_id, key_id, wrapped, created_at) VALUES (1, 1, 'old', 'x', 1), (1, 1, 'new', 'x', 2), (1, 2, 'bobs', 'x', 3)`,
+	} {
+		if _, err := s.Exec(ctx, statement); err != nil {
+			t.Fatal(statement, err)
+		}
+	}
+	s.Close()
+	migrations = all
+	if s, err = Open(ctx, "", dir); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	withKeys, without := &Doc{PK: 1}, &Doc{PK: 2}
+	if err := s.CheckKey(ctx, withKeys, "new"); err != nil {
+		t.Errorf("the owner's newest key: %v", err)
+	}
+	for _, key := range []string{"old", "bobs"} {
+		if err := s.CheckKey(ctx, withKeys, key); !errors.Is(err, ErrKeyOutdated) {
+			t.Errorf("the key %s: %v", key, err)
+		}
+	}
+	if err := s.CheckKey(ctx, without, "any"); err != nil {
+		t.Errorf("a document without keys: %v", err)
 	}
 }
