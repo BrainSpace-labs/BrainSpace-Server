@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
 
 	"github.com/BrainSpace-app/BrainSpace-Server/internal/config"
+	"github.com/BrainSpace-app/BrainSpace-Server/internal/store"
 )
 
 type profileClaims struct {
@@ -31,10 +33,26 @@ func readProfile(claims map[string]any) (profileClaims, error) {
 	return profile, json.Unmarshal(encoded, &profile)
 }
 
+// accountName is the user name the claims give a new account, or empty when they hold none it could have.
+func (c profileClaims) accountName() string {
+	if name := store.CleanName(c.Username); ValidName(name) {
+		return name
+	}
+	if !verifiedClaim(c.EmailVerified) {
+		return ""
+	}
+	name, _, _ := strings.Cut(store.CleanName(c.Email), "@")
+	if !ValidName(name) {
+		return ""
+	}
+	return name
+}
+
 var errUserInfo = errors.New("the provider's userinfo cannot be read")
 
 // addUserInfo adds the claims the provider leaves out of the identity token and gives only at its userinfo
-// endpoint, as Zitadel does by default. What the identity token has is never replaced. The names matter only to a new account.
+// endpoint, as Zitadel does by default. What the identity token has is not replaced, except an address without
+// email_verified: the two are taken from the same place. The names matter only to a new account.
 func (s *Server) addUserInfo(ctx context.Context, p *oidcProvider, token *oauth2.Token, subject string, isNew bool, claims map[string]any) error {
 	missing := missingClaims(p.config, isNew, claims)
 	addressMissing := lacks(claims, "email") || lacks(claims, "email_verified")
@@ -44,9 +62,7 @@ func (s *Server) addUserInfo(ctx context.Context, p *oidcProvider, token *oauth2
 	found, err := p.fetchUserInfo(ctx, token, subject)
 	if err != nil {
 		s.log.Warn(errUserInfo.Error(), "provider", p.config.ID, "error", shortened(err.Error()))
-		// a new account would be called "user" for good
-		isNameless := isNew && lacksText(claims, "preferred_username")
-		if isNameless || decidesByMissing(p.config, claims, addressMissing) {
+		if decidesByMissing(p.config, claims, addressMissing) || (isNew && namedByMissing(claims, addressMissing)) {
 			return errUserInfo
 		}
 		return nil
@@ -95,8 +111,8 @@ func lacks(claims map[string]any, name string) bool {
 }
 
 func lacksText(claims map[string]any, name string) bool {
-	_, isText := claims[name].(string)
-	return !isText
+	text, _ := claims[name].(string)
+	return strings.TrimSpace(text) == ""
 }
 
 func missingClaims(p config.OIDCProvider, isNew bool, claims map[string]any) []string {
@@ -141,4 +157,14 @@ func decidesByMissing(p config.OIDCProvider, claims map[string]any, addressMissi
 		}
 	}
 	return false
+}
+
+// namedByMissing tells whether a new account has no name so far that a claim that could not be read might give.
+// It would be called "user" for good.
+func namedByMissing(claims map[string]any, addressMissing bool) bool {
+	if !addressMissing && !lacksText(claims, "preferred_username") {
+		return false
+	}
+	profile, err := readProfile(claims)
+	return err == nil && profile.accountName() == ""
 }

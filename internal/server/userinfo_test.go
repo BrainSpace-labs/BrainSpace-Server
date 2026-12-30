@@ -268,6 +268,55 @@ func TestTheDisplayNameOfANewAccount(t *testing.T) {
 	}
 }
 
+func TestAVerifiedAddressNamesANewAccountWhenUserInfoFails(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		username any
+		email    string
+		verified any
+		want     int
+	}{
+		{"a verified address", nil, "grace@example.org", true, 303},
+		{"an unusable user name and a verified address", "Grace Hopper", "grace@example.org", true, 303},
+		{"an address nobody verified", nil, "grace@example.org", false, 401},
+		{"an address without email_verified", nil, "grace@example.org", nil, 401},
+		{"an address that gives no name", nil, "g@example.org", true, 401},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			idp := profileOnlyAtUserInfo(t, 500, nil)
+			idp.extra = map[string]any{"preferred_username": c.username, "email": c.email, "email_verified": c.verified}
+			f := start(t, "", withProvider(idp, nil))
+			if status := f.statusThroughProvider(); status != c.want {
+				t.Fatalf("%d, want %d", status, c.want)
+			}
+			if _, err := f.store.UserByName(context.Background(), "grace"); (err == nil) != (c.want == 303) {
+				t.Fatalf("grace: %v", err)
+			}
+		})
+	}
+}
+
+func TestAFailingUserInfoDoesNotStopAnAccountItCouldNotName(t *testing.T) {
+	idp := profileOnlyAtUserInfo(t, 500, nil)
+	idp.extra = map[string]any{"preferred_username": "Grace Hopper", "email": "grace@example.org", "email_verified": false}
+	f := start(t, "", withProvider(idp, nil))
+	if status := f.statusThroughProvider(); status != 303 {
+		t.Fatalf("signing in: %d", status)
+	}
+}
+
+func TestEmptyNamesCountAsMissing(t *testing.T) {
+	idp := profileOnlyAtUserInfo(t, 200, map[string]any{"sub": "sub-1", "preferred_username": "ada", "name": "Ada Lovelace"})
+	idp.extra["preferred_username"], idp.extra["name"] = "", " "
+	f := start(t, "", withProvider(idp, nil))
+	if status := f.statusThroughProvider(); status != 303 {
+		t.Fatalf("signing in: %d", status)
+	}
+	if ada, err := f.store.UserByName(context.Background(), "ada"); err != nil || ada.DisplayName != "Ada Lovelace" {
+		t.Fatalf("ada: %+v, %v", ada, err)
+	}
+}
+
 func TestTheAnswerOfAFailingUserInfoStaysOutOfTheAuditLog(t *testing.T) {
 	idp := profileOnlyAtUserInfo(t, 502, map[string]any{"page": strings.Repeat("bad gateway ", 1000)})
 	f := start(t, "", withProvider(idp, nil))

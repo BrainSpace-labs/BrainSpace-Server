@@ -26,7 +26,7 @@
   start and every hour until the file is gone.
 - Signing in through a provider reads the claims that the identity token lacks from the provider's userinfo endpoint, so
   Zitadel's email addresses arrive with its default settings. When that fails and a missing claim decides about access,
-  the role or the quota, or holds the user name of a new account, the sign-in fails.
+  the role or the quota, or a new account would have no user name, the sign-in fails.
 - `required_claim` and `admin_claim` match the roles of Zitadel (`urn:zitadel:iam:org:project:roles`).
 - A new account made through a provider takes the provider's `name` as its display name.
 

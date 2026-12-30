@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -1203,13 +1204,7 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 			s.message(w, http.StatusForbidden, "No account", "You have no account on this server. Ask its administrator.")
 			return
 		}
-		name := store.CleanName(claims.Username)
-		if !ValidName(name) {
-			name, _, _ = strings.Cut(store.CleanName(claims.Email), "@")
-		}
-		if !ValidName(name) {
-			name = "user"
-		}
+		name := cmp.Or(claims.accountName(), "user")
 		user, err = s.store.CreateIdentityUser(r.Context(), idToken.Issuer, idToken.Subject, name, claims.Email)
 		if err == nil {
 			s.auditInfo(r.Context(), "account created", "user", user.Name, "provider", provider.config.ID, "address", s.clientIP(r))

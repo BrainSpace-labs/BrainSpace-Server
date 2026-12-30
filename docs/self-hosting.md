@@ -124,9 +124,10 @@ auth:
   apply to every sign-in through the provider, not just the first; someone who fails them sees a page that they may
   not use the server.
 - The server reads the claims from the identity token. What it needs and does not find there, it asks the provider's
-  userinfo endpoint for; a claim in the identity token always wins. When that fails and the missing claim decides about
-  access, the role or the quota, or a new account would be left without its user name, the sign-in fails; otherwise the
-  person signs in without it.
+  userinfo endpoint for; a claim in the identity token wins. Only an `email` without `email_verified` is replaced,
+  together with its verification. When userinfo cannot be read and the missing claim decides about access, the role or
+  the quota, or a new account would be left without a user name, the sign-in fails; otherwise the person signs in
+  without it.
 - With `create_users: true`, the first sign-in through a provider creates an account named after the provider's
   `preferred_username` (or the email's first part); a taken name gets a number. It keeps the email address only when
   the provider says it is verified and no other account has it, and the provider's `name` as the display name, which
