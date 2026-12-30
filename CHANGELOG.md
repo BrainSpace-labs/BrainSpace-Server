@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2026-12-30)
 
 - The page of a share link offers **Open in BrainSpace** on Windows, Linux, Android, iPhone and iPad too, not only on a Mac.
 - The repository moved to `BrainSpace-labs`, and the image to `ghcr.io/brainspace-labs/brainspace-server`: change the name
@@ -60,6 +60,7 @@
   from older apps, an upload is not checked.
 - A negative or unreadable `before` in the address of the administration page shows the newest page of the audit log
   as such.
+- `modernc.org/sqlite` 1.64.0.
 
 ## 0.3.0 (2026-12-02)
 
