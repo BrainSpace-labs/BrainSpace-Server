@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Writes the repository URL set in internal/repository/repository.go into the files that cannot read it.
-# The address they hold so far is the one assets/app.json names.
+# The app's name they hold so far is the one assets/app.json names.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -12,9 +12,12 @@ if [[ ! "$url" =~ ^https://github\.com/([A-Za-z0-9-]+/[A-Za-z0-9._-]+)-Server$ ]
 fi
 new=${BASH_REMATCH[1]}
 old=$(jq -r .repository "$manifest")
-pattern=${old//./\\.}
+# any owner matches, so that an address an older branch brings back is corrected too
+owner='[A-Za-z0-9-]+'
+names="(${old##*/}|${new##*/})"
+names=${names//./\\.}
 
 # image names on ghcr.io are lower case
-sed -i "s|$pattern|$new|g; s|ghcr\.io/${pattern,,}|ghcr.io/${new,,}|g" \
+sed -Ei "s#(github\.com/|\"repository\": \")$owner/$names\b#\1$new#gI; s#ghcr\.io/$owner/$names\b#ghcr.io/${new,,}#gI" \
   README.md SECURITY.md AGENTS.md docs/*.md openapi.yaml "$manifest"
 echo "$old -> $new"
