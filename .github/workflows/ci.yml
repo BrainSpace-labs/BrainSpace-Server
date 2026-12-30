@@ -1,6 +1,6 @@
 # The server's tests on SQLite and Postgres, the licenses of what it is built from, its Docker image, and whether the
 # copies of the app's look are those of the app commit assets/app.json names. The repository is public, so pull requests
-# from forks run here: every job runs on a runner of GitHub's, never on the self-hosted one.
+# from forks run here: every job runs on a runner of GitHub's, never on a self-hosted one.
 name: CI
 
 on:

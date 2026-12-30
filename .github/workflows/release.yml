@@ -1,5 +1,5 @@
 # On a tag v*: the program for Linux (amd64, arm64) in an archive, with SHA256SUMS, in a GitHub release, and the
-# Docker image on ghcr.io. Both jobs run on the self-hosted runner, the binaries in a container.
+# Docker image on ghcr.io. Both jobs run on GitHub's runners, the binaries in a container.
 name: Release
 
 on:
@@ -14,14 +14,9 @@ permissions:
 
 jobs:
   binaries:
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: ubuntu-latest
     container: debian:trixie-slim
     timeout-minutes: 20
-    # /github/home outlives the job on the self-hosted runner and holds other jobs' files, a broken module cache among
-    # them; the container's own /root goes with the container
-    env:
-      GOPATH: /root/go
-      GOCACHE: /root/.cache/go-build
     permissions:
       contents: write
     defaults:
@@ -46,8 +41,6 @@ jobs:
         run: |
           version=${TAG#v}
           go install github.com/google/go-licenses/v2@v2.0.1
-          # the self-hosted runner keeps $RUNNER_TEMP between jobs, and go-licenses refuses a path that exists
-          rm -rf "$RUNNER_TEMP/licenses"
           go-licenses save ./... --ignore brainspace-server --save_path="$RUNNER_TEMP/licenses"
           mkdir -p "$RUNNER_TEMP/licenses/lucide"
           cp internal/server/assets/icons/LICENSE "$RUNNER_TEMP/licenses/lucide/"
@@ -81,9 +74,7 @@ jobs:
           fi
 
   image:
-    runs-on: [self-hosted, Linux, X64]
-    # on the runner itself, as a job container's root may not use the runner's Docker; login-action logs out again at
-    # the end of the job
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
