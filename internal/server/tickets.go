@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/BrainSpace-app/BrainSpace-Server/internal/store"
+	"brainspace-server/internal/store"
 )
 
 const (

@@ -62,7 +62,7 @@ jobs:
       - name: Licenses
         run: |
           go install github.com/google/go-licenses/v2@v2.0.1
-          go-licenses check ./... --ignore github.com/BrainSpace-app/BrainSpace-Server \
+          go-licenses check ./... --ignore brainspace-server \
             --allowed_licenses=MIT,BSD-2-Clause,BSD-3-Clause,ISC,Apache-2.0,MPL-2.0
 
   image:

@@ -14,7 +14,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/BrainSpace-app/BrainSpace-Server/internal/store"
+	"brainspace-server/internal/store"
 )
 
 // Downloading and deleting the account's data, on the account page and as JSON for the apps. Everything in a

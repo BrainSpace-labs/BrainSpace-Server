@@ -1,6 +1,6 @@
 # BrainSpace Server
 
-The sync server for [BrainSpace](https://github.com/BrainSpace-app/BrainSpace), the flashcard app. It lets your
+The sync server for [BrainSpace](https://github.com/BrainSpace-labs/BrainSpace), the flashcard app. It lets your
 devices sync without a cloud folder, and lets you share decks and whole spaces with other people on the same server.
 
 Everything it stores is encrypted end to end: the apps encrypt it with each user's sync password before they send it.
@@ -15,7 +15,7 @@ or through OpenID Connect.
 You need Docker with Compose and an address with HTTPS.
 
 ```sh
-git clone https://github.com/BrainSpace-app/BrainSpace-Server.git
+git clone https://github.com/BrainSpace-labs/BrainSpace-Server.git
 cd BrainSpace-Server
 cp .env.example .env          # set PUBLIC_URL to the address your devices use
 docker compose up -d
@@ -27,8 +27,8 @@ Then, in BrainSpace: Settings › Sync › Sync server, enter the address and si
 [docs/self-hosting.md](docs/self-hosting.md) explains HTTPS, Postgres, OpenID Connect, mail, limits, backups and
 updates. [openapi.yaml](openapi.yaml) describes the API.
 
-Each [release](https://github.com/BrainSpace-app/BrainSpace-Server/releases) also has the program for Linux (amd64 and
-arm64), and the image is at `ghcr.io/brainspace-app/brainspace-server`.
+Each [release](https://github.com/BrainSpace-labs/BrainSpace-Server/releases) also has the program for Linux (amd64 and
+arm64), and the image is at `ghcr.io/brainspace-labs/brainspace-server`.
 
 ## Build and test
 

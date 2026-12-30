@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BrainSpace-app/BrainSpace-Server/internal/config"
-	"github.com/BrainSpace-app/BrainSpace-Server/internal/store"
+	"brainspace-server/internal/config"
+	"brainspace-server/internal/store"
 )
 
 // adminForms signs in ada as an administrator on /admin and returns a function that sends a form of the page.

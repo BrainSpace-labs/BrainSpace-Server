@@ -16,7 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BrainSpace-app/BrainSpace-Server/internal/config"
+	"brainspace-server/internal/config"
+	"brainspace-server/internal/repository"
 )
 
 const (
@@ -668,6 +669,9 @@ func TestTheJoinPage(t *testing.T) {
 	}
 	if opened, closed := strings.Count(page, "<div"), strings.Count(page, "</div>"); opened != closed {
 		t.Fatalf("%d <div> and %d </div>", opened, closed)
+	}
+	if !strings.Contains(page, `href="`+repository.AppURL+`/releases/latest"`) {
+		t.Error("the page does not link to the app's releases")
 	}
 	if res, script := get(p.f, "/assets/join.js"); res.StatusCode != 200 || res.Header.Get("Content-Type") != "text/javascript; charset=utf-8" || !strings.Contains(script, "brainspace://join?link=") {
 		t.Fatalf("the script: %d %v", res.StatusCode, res.Header)

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BrainSpace-app/BrainSpace-Server/internal/config"
+	"brainspace-server/internal/config"
 )
 
 // postLogout POSTs a body to the provider's back-channel logout endpoint, as the provider does: no Authorization
