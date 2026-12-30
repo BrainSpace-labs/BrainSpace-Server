@@ -1104,7 +1104,7 @@ paths:
       summary: The page a share link opens in a browser (feature `share-links`)
       security: []
       description: |
-        Opens the app with `brainspace://join?link=<the whole link, encoded>` on a Mac or on Linux, copies the link elsewhere, and says
+        Opens the app with `brainspace://join?link=<the whole link, encoded>` on a Mac, Windows, Linux and Android, copies the link, and says
         how to get an account here. It says nothing about whether the link works. The secret is after the `#`, which a
         browser does not send; the page's script (`/assets/join.js`) reads it, sends it nowhere, and the page's policy blocks connections.
       responses:
