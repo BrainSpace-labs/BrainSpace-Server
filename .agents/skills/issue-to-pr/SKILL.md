@@ -13,7 +13,7 @@ The input is an issue number (`123`, `#123`) or URL. If none was given, ask for 
 ## 1. Read the issue
 
 ```sh
-gh issue view <number> --comments --json number,title,body,labels,state,assignees,comments,url
+gh issue view <number> --json number,title,body,labels,state,assignees,comments,url
 gh pr list --state open --search "<number> in:body" --json number,title,headRefName,url
 ```
 
@@ -27,14 +27,14 @@ Decide what kind of issue it is from its label and content:
 - **Feature request** (label `enhancement`): it has a problem, a proposed solution and often a "Done when" list. The
   goal is that every "Done when" item holds. Without such a list, derive the acceptance criteria from the problem and
   the proposed solution and write them down before you start.
-- **Epic** (label `epic`) or an issue that bundles several independent changes: do not implement it. Suggest how to
-  split it into single issues.
+- **Epic**, an issue that bundles several independent changes: do not implement it. Suggest how to split it into
+  single issues.
 
 Stop and report back, without changing anything, when:
 
 - the issue is closed, or an open pull request already addresses it;
 - it is assigned to someone else;
-- it is an epic or bundles several changes;
+- it is an epic;
 - it is too unclear to act on: for a bug, the expected behavior is missing or it cannot be reproduced from the
   description; for a feature, the comments disagree on the direction or the proposed solution conflicts with how the
   server works. List the concrete questions that would unblock it;
@@ -140,7 +140,8 @@ Closes #<number>
 ## Verification
 
 <The checks you ran for the changed behavior and what you saw, and the review findings you fixed if a review ran.
-State what you could not check, for example Postgres or the Docker image.>
+State what you could not check, for example Postgres or the Docker image. For a change to a page, add before and after
+screenshots; if you cannot upload them to GitHub, say so. Never commit them.>
 ```
 
 Tick a box only if you made those updates, or replace it with why it does not apply. Keep the draft status:
