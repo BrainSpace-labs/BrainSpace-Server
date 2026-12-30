@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- The page of a share link offers **Open in BrainSpace** on Windows, Linux and Android too, not only on a Mac.
+- The page of a share link offers **Open in BrainSpace** on Windows, Linux, Android, iPhone and iPad too, not only on a Mac.
 - A WebSocket (feature `socket`, `/api/v1/socket`) pushes small updates themselves, tells of a shared space's updates only
   while the app has it open, does not tell a connection of its own uploads, and carries presence. The event stream stays for
   older apps. A reverse proxy has to pass WebSockets on; Caddy does so by itself. The nginx example

@@ -259,7 +259,7 @@ var _ = must(pages.Parse(`
 <a {{button "outline" "default"}} href="https://github.com/BrainSpace-app/BrainSpace/releases/latest" rel="noopener noreferrer">{{icon "download"}}Get the app</a>
 </div>
 <div role="status">
-<p class="small" id="paste" hidden>In BrainSpace on your computer, choose <strong>Join a shared space…</strong> and paste the link.</p>
+<p class="small" id="paste" hidden>In BrainSpace, choose <strong>Join a shared space…</strong> and paste the link.</p>
 <p class="small" id="byhand" hidden>Copy this page’s whole address from the address bar.</p>
 <p class="small" id="cut" hidden>This link is not complete, or has something extra at its end. Check it, or ask for the whole link.</p>
 </div>
