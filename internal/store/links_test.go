@@ -27,7 +27,7 @@ func TestTheMigrationCountsTheLinksThatAreThere(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.AddUpdate(ctx, doc, []byte("card"), 0); err != nil {
+		if _, err := s.AddUpdate(ctx, doc, "", []byte("card"), 0); err != nil {
 			t.Fatal(err)
 		}
 		if strings.HasPrefix(id, "s-") {
@@ -65,7 +65,7 @@ func TestTheShareLinksMigrationKeepsWhatIsThere(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.AddUpdate(ctx, doc, []byte("card"), 0); err != nil {
+	if _, err := s.AddUpdate(ctx, doc, "", []byte("card"), 0); err != nil {
 		t.Fatal(err)
 	}
 	s.Close()

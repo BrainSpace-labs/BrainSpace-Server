@@ -322,7 +322,7 @@ func (s *Store) Join(ctx context.Context, id, proofHash string, user *User, keys
 	return link, joined, nil
 }
 
-// ownersKeys lists the ids of the document's keys, the newest first. The owner has a copy of each; one that only
+// ownersKeys lists the ids of the document's keys in keyOrder. The owner has a copy of each; one that only
 // another member has is not a key the owner gave the document.
 func (s *Store) ownersKeys(ctx context.Context, tx *sql.Tx, doc *Doc) ([]string, error) {
 	return s.keyIDs(ctx, tx, doc.PK, doc.OwnerID)
@@ -330,7 +330,7 @@ func (s *Store) ownersKeys(ctx context.Context, tx *sql.Tx, doc *Doc) ([]string,
 
 // keyIDs lists the keys the user has a copy of, in the order of DocKeys.
 func (s *Store) keyIDs(ctx context.Context, tx *sql.Tx, docPK, userID int64) ([]string, error) {
-	rows, err := tx.QueryContext(ctx, s.q(`SELECT key_id FROM doc_keys WHERE doc_pk = ? AND user_id = ? ORDER BY created_at DESC, key_id`), docPK, userID)
+	rows, err := tx.QueryContext(ctx, s.q(`SELECT key_id FROM doc_keys WHERE doc_pk = ? AND user_id = ?`+keyOrder), docPK, userID)
 	if err != nil {
 		return nil, err
 	}

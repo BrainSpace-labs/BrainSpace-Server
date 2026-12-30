@@ -325,9 +325,36 @@ func (s *Server) getUpdates(w http.ResponseWriter, r *http.Request, user *store.
 	}
 }
 
+// sealedWith reads X-Key, the id of the key an upload is sealed with; it answers itself when that is not one. Apps from
+// before X-Key send none, and their uploads are not checked.
+func sealedWith(w http.ResponseWriter, r *http.Request) (string, bool) {
+	keyID := r.Header.Get("X-Key")
+	if keyID != "" && !keyPattern.MatchString(keyID) {
+		fail(w, http.StatusBadRequest, "X-Key must be the id of a key")
+		return "", false
+	}
+	return keyID, true
+}
+
+// keyIsCurrent refuses an upload under an outdated key before its body is read; the store checks again as it stores.
+func (s *Server) keyIsCurrent(w http.ResponseWriter, r *http.Request, doc *store.Doc, keyID string) bool {
+	if err := s.store.CheckKey(r.Context(), doc, keyID); err != nil {
+		s.failStore(w, err)
+		return false
+	}
+	return true
+}
+
 func (s *Server) postUpdate(w http.ResponseWriter, r *http.Request, user *store.User) {
+	keyID, ok := sealedWith(w, r)
+	if !ok {
+		return
+	}
 	doc := s.writable(w, r, user, true)
 	if doc == nil {
+		return
+	}
+	if !s.keyIsCurrent(w, r, doc, keyID) {
 		return
 	}
 	if r.ContentLength > s.cfg.MaxUploadBytes {
@@ -350,7 +377,7 @@ func (s *Server) postUpdate(w http.ResponseWriter, r *http.Request, user *store.
 	if !s.room(w, r, doc, int64(len(data))) || !allowance.takeUpTo(w, int64(len(data))) {
 		return
 	}
-	seq, err := s.store.AddUpdate(r.Context(), doc, data, s.cfg.QuotaBytes)
+	seq, err := s.store.AddUpdate(r.Context(), doc, keyID, data, s.cfg.QuotaBytes)
 	if err != nil {
 		s.failStore(w, err)
 		return
@@ -362,12 +389,19 @@ func (s *Server) postUpdate(w http.ResponseWriter, r *http.Request, user *store.
 
 // putSnapshot replaces the updates up to a number. Only the owner may: it deletes what everyone wrote.
 func (s *Server) putSnapshot(w http.ResponseWriter, r *http.Request, user *store.User) {
+	keyID, ok := sealedWith(w, r)
+	if !ok {
+		return
+	}
 	doc := s.doc(w, r, user, false)
 	if doc == nil {
 		return
 	}
 	if doc.Role != "owner" {
 		fail(w, http.StatusForbidden, "only the owner of a document replaces its updates by a snapshot")
+		return
+	}
+	if !s.keyIsCurrent(w, r, doc, keyID) {
 		return
 	}
 	upto, err := strconv.ParseInt(r.URL.Query().Get("upto"), 10, 64)
@@ -393,7 +427,7 @@ func (s *Server) putSnapshot(w http.ResponseWriter, r *http.Request, user *store
 		fail(w, http.StatusBadRequest, "empty")
 		return
 	}
-	if err := s.store.Snapshot(r.Context(), doc, upto, data, s.cfg.QuotaBytes); err != nil {
+	if err := s.store.Snapshot(r.Context(), doc, keyID, upto, data, s.cfg.QuotaBytes); err != nil {
 		s.failStore(w, err)
 		return
 	}
@@ -586,8 +620,15 @@ func (s *Server) putMedia(w http.ResponseWriter, r *http.Request, user *store.Us
 		fail(w, http.StatusBadRequest, "not an image id")
 		return
 	}
+	keyID, ok := sealedWith(w, r)
+	if !ok {
+		return
+	}
 	doc := s.writable(w, r, user, true)
 	if doc == nil {
+		return
+	}
+	if !s.keyIsCurrent(w, r, doc, keyID) {
 		return
 	}
 	if have, err := s.store.HasMedia(r.Context(), doc.PK, id); err != nil || have {
@@ -635,7 +676,7 @@ func (s *Server) putMedia(w http.ResponseWriter, r *http.Request, user *store.Us
 	if !allowance.takeUpTo(w, size) {
 		return
 	}
-	added, err := s.place(r.Context(), doc, id, temporary, size)
+	added, err := s.place(r.Context(), doc, keyID, id, temporary, size)
 	if err != nil {
 		s.failStore(w, err)
 		return
@@ -649,16 +690,19 @@ func (s *Server) putMedia(w http.ResponseWriter, r *http.Request, user *store.Us
 // place moves an uploaded image into its path and notes it; a failed one leaves no file the database does not list.
 // Uploads of one image take turns, so one that fails never removes the file a parallel one is about to note, and one
 // that comes second never replaces the file the first one noted.
-func (s *Server) place(ctx context.Context, doc *store.Doc, id, temporary string, size int64) (bool, error) {
+func (s *Server) place(ctx context.Context, doc *store.Doc, keyID, id, temporary string, size int64) (bool, error) {
 	path := s.mediaPath(doc, id)
 	defer s.placing.lock(path)()
+	if err := s.store.CheckKey(ctx, doc, keyID); err != nil {
+		return false, err
+	}
 	if have, err := s.store.HasMedia(ctx, doc.PK, id); err != nil || have {
 		return false, err
 	}
 	if err := os.Rename(temporary, path); err != nil {
 		return false, s.orGone(ctx, doc, err)
 	}
-	added, err := s.store.AddMedia(ctx, doc, id, size, s.cfg.QuotaBytes)
+	added, err := s.store.AddMedia(ctx, doc, keyID, id, size, s.cfg.QuotaBytes)
 	if err != nil {
 		s.dropUnlisted(ctx, doc, path)
 	}

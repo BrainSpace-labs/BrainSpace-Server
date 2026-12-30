@@ -28,6 +28,8 @@
   with a bar of the storage used against the quota, largest first (`?sort=name` and `?sort=sign-in` change the order, which stays after an action);
   the actions of an account in a menu; and a card each for invite links, adding an account, settings and the audit
   log. Without JavaScript, as before.
+- The administration page stays on the page of the audit log it was on after an action, also when what was entered is
+  refused.
 - The account and administration pages use the full width of the window, with the account and a sign-out button in a
   bar on top.
 - Signing out of the account page leads straight to the sign-in page instead of a "Signed out" page, also after
@@ -43,6 +45,16 @@
   under the old key. Members get 403; an image that is not there answers 204, so a retry is safe.
   A file that cannot be removed at once is noted in the new table `media_file_cleanup`; the server tries again at its
   start and every hour until the file is gone.
+- Signing in through a provider reads the claims that the identity token lacks from the provider's userinfo endpoint, so
+  Zitadel's email addresses arrive with its default settings. When that fails and a missing claim decides about access,
+  the role or the quota, or a new account would have no user name, the sign-in fails.
+- `required_claim` and `admin_claim` match the roles of Zitadel (`urn:zitadel:iam:org:project:roles`).
+- A new account made through a provider takes the provider's `name` as its display name.
+- Uploads may carry `X-Key` (feature `key-fence`), the id of the document key the body is sealed with. Once the owner
+  has stored a newer key, an upload that names any other key gets 409 with `code` `key-outdated` and nothing is
+  stored; the app reads the keys again and seals the content again under the current one. So a device that has not
+  picked up the new key after a member was removed stores nothing more that they could read. Without the header, as
+  from older apps, an upload is not checked.
 - A negative or unreadable `before` in the address of the administration page shows the newest page of the audit log
   as such.
 

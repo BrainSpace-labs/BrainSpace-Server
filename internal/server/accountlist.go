@@ -36,20 +36,34 @@ func accountSort(value string) string {
 // sortLinks keeps the page of the audit log, which starts before the given event, or is the newest for 0.
 func sortLinks(current string, before int64) []adminSort {
 	link := func(label, order string) adminSort {
-		query := url.Values{}
-		if before > 0 {
-			query.Set("before", strconv.FormatInt(before, 10))
-		}
-		if order != sortStorage {
-			query.Set("sort", order)
-		}
-		address := url.URL{Path: "/admin", RawQuery: query.Encode(), Fragment: "accounts"}
+		address := url.URL{Path: "/admin", RawQuery: placeQuery(order, before), Fragment: "accounts"}
 		return adminSort{Label: label, Href: address.String(), On: current == order}
 	}
 	return []adminSort{link("Storage", sortStorage), link("Name", sortName), link("Last sign-in", sortSignIn)}
 }
 
-// SortQuery keeps the order in links, forms and redirects of the page; empty for the default.
+// placeQuery names an order of the accounts and a page of the audit log; empty for the defaults.
+func placeQuery(order string, before int64) string {
+	query := url.Values{}
+	if before > 0 {
+		query.Set("before", strconv.FormatInt(before, 10))
+	}
+	if order != sortStorage && order != "" {
+		query.Set("sort", order)
+	}
+	return query.Encode()
+}
+
+// PlaceQuery keeps the order and the page of the audit log in links and redirects.
+func (p *adminPage) PlaceQuery(separator string) string {
+	query := placeQuery(p.Sort, p.Audit.Before)
+	if query == "" {
+		return ""
+	}
+	return separator + query
+}
+
+// SortQuery keeps the order in links and forms of the page; empty for the default.
 func (p *adminPage) SortQuery(separator string) string {
 	if p.Sort == sortStorage || p.Sort == "" {
 		return ""

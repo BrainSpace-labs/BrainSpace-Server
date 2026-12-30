@@ -23,7 +23,7 @@ import (
 // page, it keeps its own browser session in a cookie, and every form carries the CSRF token of that session.
 
 var _ = must(pages.Parse(`
-{{define "keepSort"}}{{if .SortQuery ""}}<input type="hidden" name="sort" value="{{.Sort}}">{{end}}{{end}}
+{{define "keepPlace"}}{{if .SortQuery ""}}<input type="hidden" name="sort" value="{{.Sort}}">{{end}}{{if .Audit.Before}}<input type="hidden" name="before" value="{{.Audit.Before}}">{{end}}{{end}}
 
 {{define "admin"}}{{template "head" .}}
 {{template "error" .Error}}
@@ -52,11 +52,11 @@ var _ = must(pages.Parse(`
 <p class="muted small">since {{.Registered}}{{if not .Confirmed}} <span {{badge "outline"}}>not confirmed</span>{{end}}</p>
 <div class="controls">
   <form method="post" action="/admin/approve">
-    <input type="hidden" name="csrf" value="{{$.Admin.CSRF}}">{{template "keepSort" $.Admin}}<input type="hidden" name="user" value="{{.ID}}">
+    <input type="hidden" name="csrf" value="{{$.Admin.CSRF}}">{{template "keepPlace" $.Admin}}<input type="hidden" name="user" value="{{.ID}}">
     <button {{button "default" "sm"}} aria-label="Approve {{.Name}}">{{icon "check"}}Approve</button>
   </form>
   <form method="post" action="/admin/reject">
-    <input type="hidden" name="csrf" value="{{$.Admin.CSRF}}">{{template "keepSort" $.Admin}}<input type="hidden" name="user" value="{{.ID}}">
+    <input type="hidden" name="csrf" value="{{$.Admin.CSRF}}">{{template "keepPlace" $.Admin}}<input type="hidden" name="user" value="{{.ID}}">
     <button {{button "outline" "sm"}} aria-label="Reject and delete {{.Name}}">{{icon "x"}}Reject and delete</button>
   </form>
 </div>
@@ -83,23 +83,23 @@ var _ = must(pages.Parse(`
 <summary {{button "ghost" "icon-sm"}} aria-label="Actions for {{.Name}}">{{icon "ellipsis"}}</summary>
 <div {{menu "content"}}>
   <form method="post" action="/admin/quota" class="quota">
-    <input type="hidden" name="csrf" value="{{$.Admin.CSRF}}">{{template "keepSort" $.Admin}}<input type="hidden" name="user" value="{{.ID}}">
+    <input type="hidden" name="csrf" value="{{$.Admin.CSRF}}">{{template "keepPlace" $.Admin}}<input type="hidden" name="user" value="{{.ID}}">
     <label for="quota-{{.ID}}">Quota <span class="hint">· MB, 0 for no limit, or default</span></label>
     <input id="quota-{{.ID}}" {{input}} name="quota" value="{{.QuotaValue}}" autocapitalize="none" autocomplete="off" spellcheck="false">
     <button {{button "outline" "sm"}} aria-label="Set the quota of {{.Name}}">Set</button>
   </form>
   <div {{menu "separator"}}></div>
   <form method="post" action="/admin/password">
-    <input type="hidden" name="csrf" value="{{$.Admin.CSRF}}">{{template "keepSort" $.Admin}}<input type="hidden" name="user" value="{{.ID}}">
+    <input type="hidden" name="csrf" value="{{$.Admin.CSRF}}">{{template "keepPlace" $.Admin}}<input type="hidden" name="user" value="{{.ID}}">
     <button {{menuItem "default"}}>{{icon "mail"}}Mail a reset link</button>
   </form>
   {{if ne .ID $.Admin.Self}}<div {{menu "separator"}}></div>
   <form method="post" action="/admin/{{if .Disabled}}enable{{else}}disable{{end}}">
-    <input type="hidden" name="csrf" value="{{$.Admin.CSRF}}">{{template "keepSort" $.Admin}}<input type="hidden" name="user" value="{{.ID}}">
+    <input type="hidden" name="csrf" value="{{$.Admin.CSRF}}">{{template "keepPlace" $.Admin}}<input type="hidden" name="user" value="{{.ID}}">
     <button {{menuItem "default"}}>{{if .Disabled}}{{icon "circle-check"}}Unblock{{else}}{{icon "ban"}}Block{{end}}</button>
   </form>
   <form method="get" action="/admin/delete">
-    <input type="hidden" name="user" value="{{.ID}}">{{template "keepSort" $.Admin}}
+    <input type="hidden" name="user" value="{{.ID}}">{{template "keepPlace" $.Admin}}
     <button {{menuItem "destructive"}}>{{icon "trash-2"}}Delete…</button>
   </form>{{end}}
 </div>
@@ -112,7 +112,7 @@ var _ = must(pages.Parse(`
 <div {{card "header" "sectionHeader"}}>{{icon "user-plus"}}<h2 {{card "title" "sectionTitle"}}>Add an account</h2></div>
 <div {{card "content" "sectionContent"}}>
 <form method="post" action="/admin/users" class="form-grid columns">
-  <input type="hidden" name="csrf" value="{{.Admin.CSRF}}">{{template "keepSort" .Admin}}
+  <input type="hidden" name="csrf" value="{{.Admin.CSRF}}">{{template "keepPlace" .Admin}}
   <label>User name<input {{input}} name="username" autocapitalize="none" spellcheck="false" autocomplete="off" required value="{{.Admin.NewName}}"><span class="hint">2 to 63 letters, digits, . - _</span></label>
   <label>Email<input {{input}} name="email" type="email" autocomplete="off" value="{{.Admin.NewEmail}}"><span class="hint">optional, counts as confirmed</span></label>
   <label>Password<input {{input}} name="password" type="password" autocomplete="new-password" minlength="10"{{if not .Admin.Mail}} required{{end}}><span class="hint">at least 10 characters{{if .Admin.Mail}}; empty mails a link{{end}}</span></label>
@@ -126,7 +126,7 @@ var _ = must(pages.Parse(`
 <div {{card "header" "sectionHeader"}}>{{icon "link"}}<h2 {{card "title" "sectionTitle"}}>Invite links</h2></div>
 <div {{card "content" "sectionContent"}}>
 {{if .Admin.InviteLinks}}<form method="post" action="/admin/invite" class="form-grid columns">
-  <input type="hidden" name="csrf" value="{{.Admin.CSRF}}">{{template "keepSort" .Admin}}
+  <input type="hidden" name="csrf" value="{{.Admin.CSRF}}">{{template "keepPlace" .Admin}}
   <label>For<input {{input}} name="note" maxlength="100" value="{{.Admin.InviteNote}}"><span class="hint">a note for you, optional</span></label>
   <label>Works for<input {{input}} name="days" inputmode="numeric" value="{{.Admin.InviteDays}}"><span class="hint">days, 1 to 90</span></label>
   <label>Quota<input {{input}} name="quota" value="{{.Admin.InviteQuota}}" autocapitalize="none" spellcheck="false"><span class="hint">MB, 0 for no limit, or default</span></label>
@@ -136,7 +136,7 @@ var _ = must(pages.Parse(`
 {{range .Admin.Links}}<div class="setting">
   <div class="label"><p>{{if .Note}}{{.Note}}{{else}}Invite link{{end}}</p><p class="description">until {{.Expires}} · {{.Quota}}{{if .CreatedBy}} · by {{.CreatedBy}}{{end}}</p></div>
   <form method="post" action="/admin/invite/withdraw" class="controls">
-    <input type="hidden" name="csrf" value="{{$.Admin.CSRF}}">{{template "keepSort" $.Admin}}<input type="hidden" name="link" value="{{.ID}}">
+    <input type="hidden" name="csrf" value="{{$.Admin.CSRF}}">{{template "keepPlace" $.Admin}}<input type="hidden" name="link" value="{{.ID}}">
     <button {{button "outline" "sm"}}>{{icon "x"}}Withdraw</button>
   </form>
 </div>{{end}}
@@ -162,7 +162,7 @@ var _ = must(pages.Parse(`
 {{range .Admin.Providers}}<div><dt>Provider {{.Name}}</dt><dd>{{if .Available}}reachable{{else}}not reached{{end}}</dd></div>{{end}}
 </dl>
 <form method="post" action="/admin/mail" class="setting">
-  <input type="hidden" name="csrf" value="{{.Admin.CSRF}}">{{template "keepSort" .Admin}}
+  <input type="hidden" name="csrf" value="{{.Admin.CSRF}}">{{template "keepPlace" .Admin}}
   <div class="label"><label for="testmail">Test mail</label></div>
   <div class="controls"><input id="testmail" {{input}} name="email" type="email" autocomplete="email" value="{{.Admin.SelfEmail}}" placeholder="you@example.org"><button {{button "outline" "default"}}>{{icon "send"}}Send</button></div>
 </form>
@@ -194,7 +194,7 @@ var _ = must(pages.Parse(`
 deleted for them too:</p><ul>{{range .Shared}}<li>{{.}}</li>{{end}}</ul></div></div>{{end}}
 {{if .HasPassword}}
 <form method="post" action="/admin/delete" class="form-grid">
-  <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="user" value="{{.Admin.DeleteID}}">{{template "keepSort" .Admin}}
+  <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="user" value="{{.Admin.DeleteID}}">{{template "keepPlace" .Admin}}
   <label>Your password ({{.Name}})<input {{input}} name="password" type="password" autocomplete="current-password" required autofocus></label>
   <button {{button "destructive" "default"}}>Delete {{.Admin.DeleteName}}</button>
 </form>
@@ -202,7 +202,7 @@ deleted for them too:</p><ul>{{range .Shared}}<li>{{.}}</li>{{end}}</ul></div></
 <div {{alert "default"}}>{{icon "info"}}<div {{alertDescription}}><p>Your own account signs in through a provider and has no password here. Set
 one on your account page first, or use <code>user delete</code> on the command line.</p></div></div>
 {{end}}
-<p class="small"><a class="go" href="/admin{{.Admin.SortQuery "?"}}">{{icon "arrow-left"}}Back to the administration page</a></p>
+<p class="small"><a class="go" href="/admin{{.Admin.PlaceQuery "?"}}">{{icon "arrow-left"}}Back to the administration page</a></p>
 {{template "foot" .}}{{end}}
 `))
 
@@ -526,10 +526,11 @@ func days(d time.Duration) string {
 	return "day"
 }
 
-// adminDone goes back to the administration page after an action, with the accounts in the order they were in.
+// adminDone goes back to the administration page after an action, with the accounts in the order they were in
+// and the audit log on the page it was on.
 func adminDone(w http.ResponseWriter, r *http.Request, done string) {
-	page := adminPage{Sort: accountSort(r.FormValue("sort"))}
-	http.Redirect(w, r, "/admin?done="+done+page.SortQuery("&"), http.StatusSeeOther)
+	page := adminPage{Sort: accountSort(r.FormValue("sort")), Audit: auditPage{Before: auditBefore(r)}}
+	http.Redirect(w, r, "/admin?done="+done+page.PlaceQuery("&"), http.StatusSeeOther)
 }
 
 // adminTarget finds the account a form of the administration page names by its id.
@@ -888,7 +889,7 @@ func (s *Server) adminDeleteForm(w http.ResponseWriter, r *http.Request, status 
 	}
 	s.page(w, status, "adminDelete", pageData{Title: "Delete " + target.Name, Name: user.Name, Error: problem, IsAdmin: true,
 		CSRF: csrfToken(cookie), HasPassword: user.PasswordHash != "", Shared: shared,
-		Admin: &adminPage{Sort: accountSort(r.FormValue("sort")), DeleteID: target.ID, DeleteName: target.Name}})
+		Admin: &adminPage{Sort: accountSort(r.FormValue("sort")), Audit: auditPage{Before: auditBefore(r)}, DeleteID: target.ID, DeleteName: target.Name}})
 }
 
 // adminDelete deletes an account at once, as `user delete` does, once the administrator's own password is right.
