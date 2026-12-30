@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BrainSpace-app/BrainSpace-Server/internal/config"
+	"brainspace-server/internal/config"
 )
 
 const (

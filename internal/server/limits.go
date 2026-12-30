@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/BrainSpace-app/BrainSpace-Server/internal/store"
+	"brainspace-server/internal/store"
 )
 
 // pruneEvery is how often the in-memory tables drop what no longer matters.

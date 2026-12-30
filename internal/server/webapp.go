@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/BrainSpace-app/BrainSpace-Server/internal/config"
-	"github.com/BrainSpace-app/BrainSpace-Server/internal/store"
+	"brainspace-server/internal/config"
+	"brainspace-server/internal/store"
 )
 
 // The web app at /app/: a built static browser client in WEB_APP_DIR. It signs in as the built-in client "web"

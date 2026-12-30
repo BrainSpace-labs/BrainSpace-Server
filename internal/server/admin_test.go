@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/BrainSpace-app/BrainSpace-Server/internal/store"
+	"brainspace-server/internal/store"
 )
 
 // adminWindow signs in to the account page as an administrator and opens /admin; it returns the window and the page.

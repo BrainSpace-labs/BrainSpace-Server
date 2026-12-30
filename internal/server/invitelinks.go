@@ -4,7 +4,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/BrainSpace-app/BrainSpace-Server/internal/store"
+	"brainspace-server/internal/store"
 )
 
 // An invite link, made by an administrator on /admin, opens a form to create one account in the browser. It works

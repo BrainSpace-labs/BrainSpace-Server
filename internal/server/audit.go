@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/BrainSpace-app/BrainSpace-Server/internal/store"
+	"brainspace-server/internal/store"
 )
 
 // The audit log: sign-ins, changes to accounts and sharing. Each event is a JSON line on stdout and, for

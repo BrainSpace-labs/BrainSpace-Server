@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/BrainSpace-app/BrainSpace-Server/internal/config"
-	"github.com/BrainSpace-app/BrainSpace-Server/internal/store"
+	"brainspace-server/internal/config"
+	"brainspace-server/internal/store"
 )
 
 // A share link is <PUBLIC_URL>/join/<id>#<secret>. Browsers and apps never send the part after # to the server: it

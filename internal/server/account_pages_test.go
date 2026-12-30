@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/BrainSpace-app/BrainSpace-Server/internal/config"
-	"github.com/BrainSpace-app/BrainSpace-Server/internal/store"
+	"brainspace-server/internal/config"
+	"brainspace-server/internal/store"
 )
 
 // formID returns the value of the hidden id field in the item that contains marker.

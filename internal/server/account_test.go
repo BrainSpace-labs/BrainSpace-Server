@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/BrainSpace-app/BrainSpace-Server/internal/config"
+	"brainspace-server/internal/config"
 )
 
 // accountWindow signs in to the account page in a new window; it returns the window and the account page.

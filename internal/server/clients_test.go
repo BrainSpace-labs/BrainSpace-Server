@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/BrainSpace-app/BrainSpace-Server/internal/config"
+	"brainspace-server/internal/config"
 )
 
 const otherRedirect = "http://127.0.0.1:1/callback/other"

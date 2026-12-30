@@ -48,7 +48,7 @@ jobs:
           go install github.com/google/go-licenses/v2@v2.0.1
           # the self-hosted runner keeps $RUNNER_TEMP between jobs, and go-licenses refuses a path that exists
           rm -rf "$RUNNER_TEMP/licenses"
-          go-licenses save ./... --ignore github.com/BrainSpace-app/BrainSpace-Server --save_path="$RUNNER_TEMP/licenses"
+          go-licenses save ./... --ignore brainspace-server --save_path="$RUNNER_TEMP/licenses"
           mkdir -p "$RUNNER_TEMP/licenses/lucide"
           cp internal/server/assets/icons/LICENSE "$RUNNER_TEMP/licenses/lucide/"
           mkdir dist
@@ -56,7 +56,7 @@ jobs:
             name=brainspace-sync_${version}_linux_${arch}
             mkdir -p "build/$name"
             CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath \
-              -ldflags "-s -w -X github.com/BrainSpace-app/BrainSpace-Server/internal/server.Version=${TAG}" \
+              -ldflags "-s -w -X brainspace-server/internal/server.Version=${TAG}" \
               -o "build/$name/brainspace-sync" ./cmd/brainspace-sync
             cp LICENSE README.md CHANGELOG.md config.example.yaml "build/$name/"
             cp -r "$RUNNER_TEMP/licenses" "build/$name/third-party-licenses"
