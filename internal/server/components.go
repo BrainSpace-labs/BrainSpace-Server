@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"html/template"
 	"strings"
+
+	"brainspace-server/internal/repository"
 )
 
 // The pages build on the app's shadcn components. assets/*.module.css are the app's CSS modules, copied as they
@@ -113,7 +115,8 @@ func attrs(slot string, classes []string, extra ...string) template.HTMLAttr {
 }
 
 var componentFuncs = template.FuncMap{
-	"icon": icon,
+	"appURL": func() string { return repository.AppURL },
+	"icon":   icon,
 	// button gives a <button> or <a> the app's Button, with its variant and size and any classes of the page's own
 	"button": func(variant, size string, classes ...string) (template.HTMLAttr, error) {
 		if err := knownVariant("button", variant); err != nil {

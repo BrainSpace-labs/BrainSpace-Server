@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/BrainSpace-app/BrainSpace-Server/internal/config"
-	"github.com/BrainSpace-app/BrainSpace-Server/internal/store"
+	"brainspace-server/internal/config"
+	"brainspace-server/internal/store"
 )
 
 // A share link is <PUBLIC_URL>/join/<id>#<secret>. Browsers and apps never send the part after # to the server: it
@@ -256,7 +256,7 @@ var _ = must(pages.Parse(`
 <div class="join">
 <a {{button "default" "default"}} id="open" hidden>{{icon "users"}}Open in BrainSpace</a>
 <button {{button "outline" "default"}} type="button" id="copy" hidden>{{icon "copy"}}<span id="copylabel" role="status">Copy link</span></button>
-<a {{button "outline" "default"}} href="https://github.com/BrainSpace-app/BrainSpace/releases/latest" rel="noopener noreferrer">{{icon "download"}}Get the app</a>
+<a {{button "outline" "default"}} href="{{appURL}}/releases/latest" rel="noopener noreferrer">{{icon "download"}}Get the app</a>
 </div>
 <div role="status">
 <p class="small" id="paste" hidden>In BrainSpace, choose <strong>Join a shared space…</strong> and paste the link.</p>

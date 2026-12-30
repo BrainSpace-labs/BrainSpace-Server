@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BrainSpace-app/BrainSpace-Server/internal/config"
-	"github.com/BrainSpace-app/BrainSpace-Server/internal/store"
+	"brainspace-server/internal/config"
+	"brainspace-server/internal/store"
 )
 
 func withDeletionDelay(cfg *config.Config) { cfg.DeletionDelay = 7 * 24 * time.Hour }

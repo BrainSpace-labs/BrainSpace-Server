@@ -8,7 +8,7 @@ info:
   description: |
     The API BrainSpace apps sync through. Everything a document holds (updates, snapshots, images, keys) is
     encrypted by the apps before it is sent; to the server it is bytes. What the bytes mean is described in
-    https://github.com/BrainSpace-app/BrainSpace/blob/main/docs/sync-format.md.
+    https://github.com/BrainSpace-labs/BrainSpace/blob/main/docs/sync-format.md.
 
     Compatibility: `api` in `/api/v1/info` changes only with an incompatible change. A new ability is added to
     `features` instead, and an app enables a function that needs one only when the server lists it.

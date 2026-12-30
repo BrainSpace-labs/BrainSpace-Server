@@ -1,7 +1,7 @@
 # Security
 
 Please do not report a security problem in a public issue or pull request. Report it privately through GitHub instead:
-[Report a vulnerability](https://github.com/BrainSpace-app/BrainSpace-Server/security/advisories/new). Say what is
+[Report a vulnerability](https://github.com/BrainSpace-labs/BrainSpace-Server/security/advisories/new). Say what is
 affected, how to reproduce it and what it allows.
 
 BrainSpace is a volunteer open source project, so there is no fixed response time; you get an answer as soon as
@@ -18,4 +18,4 @@ The server stores data the apps encrypt end to end, and it never sees a card, an
 to sign in as someone else, to get past roles, quotas or rate limits, or to learn more about the stored data than the
 README says an operator can see.
 
-A problem in the app itself belongs to [BrainSpace](https://github.com/BrainSpace-app/BrainSpace).
+A problem in the app itself belongs to [BrainSpace](https://github.com/BrainSpace-labs/BrainSpace).

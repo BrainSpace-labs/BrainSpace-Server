@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BrainSpace-app/BrainSpace-Server/internal/store"
+	"brainspace-server/internal/store"
 )
 
 // accountExportGet asks for the data download on the account page without following redirects, so a sign-in's

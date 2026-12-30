@@ -12,7 +12,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/BrainSpace-app/BrainSpace-Server/internal/store"
+	"brainspace-server/internal/store"
 )
 
 func wrappedFor(names ...string) []byte {

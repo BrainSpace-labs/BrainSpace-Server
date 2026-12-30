@@ -1,6 +1,6 @@
 # Running a BrainSpace sync server
 
-The sync server lets your [BrainSpace](https://github.com/BrainSpace-app/BrainSpace) apps sync without a cloud folder (or next to one: an app can sync with a folder
+The sync server lets your [BrainSpace](https://github.com/BrainSpace-labs/BrainSpace) apps sync without a cloud folder (or next to one: an app can sync with a folder
 or WebDAV and with the server at once), and lets you share decks with other people on the same server. It is a
 small Go service, this repository. Everything it stores is encrypted by the apps with each user's sync
 password: whoever runs the server can see accounts, how many decks and devices there are, sizes
@@ -11,7 +11,7 @@ You need a computer that your devices can reach, Docker with Compose, and an add
 ## Start
 
 ```sh
-git clone https://github.com/BrainSpace-app/BrainSpace-Server.git
+git clone https://github.com/BrainSpace-labs/BrainSpace-Server.git
 cd BrainSpace-Server
 cp .env.example .env          # set PUBLIC_URL to the address your devices use
 docker compose up -d
@@ -622,6 +622,6 @@ An update keeps working with the apps you have: see [compatibility](../README.md
 ## What the server is made of
 
 [`openapi.yaml`](../openapi.yaml) describes its API, and the app's
-[sync format](https://github.com/BrainSpace-app/BrainSpace/blob/main/docs/sync-format.md) what the apps store through
+[sync format](https://github.com/BrainSpace-labs/BrainSpace/blob/main/docs/sync-format.md) what the apps store through
 it. It is AGPL-3.0-or-later like BrainSpace; the licenses of the libraries it is built from, and of
 the [lucide](https://lucide.dev) icons on its pages (ISC, some MIT), are in the image under `/licenses`.
