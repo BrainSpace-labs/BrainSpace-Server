@@ -251,6 +251,22 @@ func TestTheAdminPageSaysWhenNoAuditEventsAreKept(t *testing.T) {
 	}
 }
 
+func TestAnInvalidStartShowsTheNewestAuditPage(t *testing.T) {
+	f := start(t, "", nil)
+	f.addUser("ada", "correct horse battery")
+	ada, _ := f.store.UserByName(context.Background(), "ada")
+	if err := f.store.SetRole(context.Background(), ada.ID, store.RoleAdmin); err != nil {
+		t.Fatal(err)
+	}
+	window, _ := f.adminWindow("ada", "correct horse battery")
+	for _, before := range []string{"-1", "99999999999999999999", "-99999999999999999999", "x"} {
+		status, page := get(t, window, f.server.URL+"/admin?before="+before)
+		if status != 200 || !strings.Contains(page, "signed in to the account page") || strings.Contains(page, "Newest</a>") {
+			t.Errorf("the page before event %s: %d\n%s", before, status, page)
+		}
+	}
+}
+
 func TestTheServerPrunesTheAuditLogAtStart(t *testing.T) {
 	for name, database := range databases(t) {
 		t.Run(name, func(t *testing.T) {

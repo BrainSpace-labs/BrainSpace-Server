@@ -55,6 +55,8 @@
   stored; the app reads the keys again and seals the content again under the current one. So a device that has not
   picked up the new key after a member was removed stores nothing more that they could read. Without the header, as
   from older apps, an upload is not checked.
+- A negative or unreadable `before` in the address of the administration page shows the newest page of the audit log
+  as such.
 
 ## 0.3.0 (2026-12-02)
 
