@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/BrainSpace-app/BrainSpace-Server/internal/store"
+	"brainspace-server/internal/store"
 )
 
 // accountRow is the row of an account in the list of the administration page.

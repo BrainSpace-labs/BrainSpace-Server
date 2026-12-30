@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/BrainSpace-app/BrainSpace-Server/internal/store"
+	"brainspace-server/internal/store"
 )
 
 // How the administration page lists the accounts: their order, the overview above them, and their avatars.

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/BrainSpace-app/BrainSpace-Server/internal/config"
-	"github.com/BrainSpace-app/BrainSpace-Server/internal/store"
+	"brainspace-server/internal/config"
+	"brainspace-server/internal/store"
 )
 
 // ownerOf returns the document's owner id and the roles of its members, as the store sees them.

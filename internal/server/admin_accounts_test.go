@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BrainSpace-app/BrainSpace-Server/internal/store"
+	"brainspace-server/internal/store"
 )
 
 // withAdmin adds the administrator ada and returns their window on /admin with the page's CSRF token.

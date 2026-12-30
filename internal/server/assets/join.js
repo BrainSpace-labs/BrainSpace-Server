@@ -1,6 +1,7 @@
 const link = location.href
 const isWhole = /^#[A-Za-z0-9_-]{43}$/.test(location.hash)
-const isMac = /^Mac/.test(navigator.platform) && navigator.maxTouchPoints < 2
+const hasApp = /^(Mac|Win|Linux|iPhone|iPad)/.test(navigator.platform) || /Android/.test(navigator.userAgent)
+const isChromebook = /CrOS/.test(navigator.userAgent)
 const part = (id) => document.getElementById(id)
 const show = (id) => {
   part(id).hidden = false
@@ -36,7 +37,7 @@ else {
   show('copy')
   show('paste')
   part('copy').addEventListener('click', copy)
-  if (isMac) {
+  if (hasApp && !isChromebook) {
     show('open')
     part('open').href = `brainspace://join?link=${encodeURIComponent(link)}`
     part('open').addEventListener('click', launch)

@@ -2,7 +2,7 @@
 
 ## Project
 
-BrainSpace's sync server (Go): sync and sharing for the BrainSpace app (github.com/BrainSpace-app/BrainSpace),
+BrainSpace's sync server (Go): sync and sharing for the BrainSpace app (github.com/BrainSpace-labs/BrainSpace),
 end-to-end encrypted. See `README.md` and `docs/self-hosting.md`.
 
 ## Working on this repository
@@ -19,6 +19,8 @@ end-to-end encrypted. See `README.md` and `docs/self-hosting.md`.
   or `🤖 Generated with …`, and do not use the 🤖 emoji in commits or pull requests.
 - Keep comments rare. Use clear names and small functions so the code explains itself. Write a comment only for a
   reason the code cannot show, such as a workaround, a non-obvious constraint, or a link to an issue.
+- The repository's address is set only in `internal/repository/repository.go`. Go code uses `repository.URL` and
+  `repository.AppURL`; after changing the address, run `scripts/update-repository-url.sh` for the docs.
 
 ## Compatibility with the app
 

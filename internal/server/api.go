@@ -15,7 +15,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/BrainSpace-app/BrainSpace-Server/internal/store"
+	"brainspace-server/internal/store"
 	"time"
 )
 

@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BrainSpace-app/BrainSpace-Server/internal/config"
+	"brainspace-server/internal/config"
 )
 
 // webAppFiles is a small built web app to serve at /app/.

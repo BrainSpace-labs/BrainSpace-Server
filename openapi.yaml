@@ -8,7 +8,7 @@ info:
   description: |
     The API BrainSpace apps sync through. Everything a document holds (updates, snapshots, images, keys) is
     encrypted by the apps before it is sent; to the server it is bytes. What the bytes mean is described in
-    https://github.com/BrainSpace-app/BrainSpace/blob/main/docs/sync-format.md.
+    https://github.com/BrainSpace-labs/BrainSpace/blob/main/docs/sync-format.md.
 
     Compatibility: `api` in `/api/v1/info` changes only with an incompatible change. A new ability is added to
     `features` instead, and an app enables a function that needs one only when the server lists it.
@@ -1104,7 +1104,7 @@ paths:
       summary: The page a share link opens in a browser (feature `share-links`)
       security: []
       description: |
-        Opens the app with `brainspace://join?link=<the whole link, encoded>` on a Mac, copies the link elsewhere, and says
+        Opens the app with `brainspace://join?link=<the whole link, encoded>` on a Mac, Windows, Linux, Android, iPhone and iPad, copies the link, and says
         how to get an account here. It says nothing about whether the link works. The secret is after the `#`, which a
         browser does not send; the page's script (`/assets/join.js`) reads it, sends it nowhere, and the page's policy blocks connections.
       responses:
