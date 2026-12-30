@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The page of a share link offers **Open in BrainSpace** on Windows, Linux, Android, iPhone and iPad too, not only on a Mac.
 - The repository moved to `BrainSpace-labs`, and the image to `ghcr.io/brainspace-labs/brainspace-server`: change the name
   if you pull the image from `ghcr.io/brainspace-app/brainspace-server`, as new versions only go to the new one.
 - A WebSocket (feature `socket`, `/api/v1/socket`) pushes small updates themselves, tells of a shared space's updates only
