@@ -39,11 +39,26 @@ components:
       required: true
       description: The id of a share link, the part of `<PUBLIC_URL>/join/<id>#<secret>` before the `#`.
       schema: { type: string, pattern: "^[0-9a-f]{32}$" }
+    xKey:
+      name: X-Key
+      in: header
+      required: false
+      description: |
+        With the feature `key-fence`: the id of the document key the request's body is sealed with. The current key
+        is the newest one the document's owner stored with a copy of their own; it stays when the document gets another
+        owner, and the caller's list of keys has it first. An upload that names any other key is refused with 409
+        and `code` `key-outdated`, and nothing is stored; the app reads the keys again and seals the content again
+        under the current one. Without the header (an app from before the feature) an upload is not checked, and a
+        document whose owner has stored no key accepts any `X-Key`. A malformed header gets 400. After a member is
+        removed and the document gets a new key, this keeps a device that has not picked it up from storing more that
+        the removed member could read.
+      schema: { type: string, pattern: "^[0-9a-f]{8,64}$" }
   schemas:
     Error:
       type: object
       properties:
         error: { type: string }
+        code: { type: string, description: "Which reason, when one status has several; e.g. `key-outdated` (feature `key-fence`)." }
     Tokens:
       type: object
       properties:
@@ -103,6 +118,12 @@ components:
     TooManyLookups:
       description: "The account named too many other users within a minute (RATE_LIMIT per account); Retry-After tells when to try again. Someone the account shares a document with, or invited to one of its own, does not count."
       headers: { Retry-After: { schema: { type: integer } } }
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    KeyOutdated:
+      description: |
+        With the feature `key-fence`: the upload named a key (`X-Key`) that is not the document's current one.
+        Nothing is stored; the app reads the keys again and seals the content
+        again under the current one. The answer's `code` is `key-outdated`.
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 paths:
   /authorize:
@@ -299,7 +320,12 @@ paths:
                       `doc-delete`: the owner of a shared space deletes its document (`DELETE /api/v1/docs/{doc}`).
                       `media-delete`: the owner deletes a stored image
                       (`DELETE /api/v1/docs/{doc}/media/{id}`), releasing its bytes from their usage.
-                    examples: [[share, events, snapshot-owner, oidc-pkce, logout-all, clients, events-ticket, presence, account, sessions, collab, write-limits, login-hint, oidc-available, identities, roles, transfer-ownership, backchannel-logout, account-data, registration-mode, display-name, deletion-delay, invitation-name, shared-spaces, share-links, member-proof, doc-delete, media-delete, web]]
+                      `socket`: a WebSocket that pushes the updates themselves (`/api/v1/socket`).
+                      `key-fence`: uploads may carry `X-Key`, the id of the document key the body is sealed with
+                      (`POST /api/v1/docs/{doc}/updates`, `PUT …/snapshot`, `PUT …/media/{id}`); once the owner has
+                      stored a newer key, an upload naming any other key gets 409 (`code` `key-outdated`) and nothing
+                      is stored.
+                    examples: [[share, events, snapshot-owner, oidc-pkce, logout-all, clients, events-ticket, presence, account, sessions, collab, write-limits, login-hint, oidc-available, identities, roles, transfer-ownership, backchannel-logout, account-data, registration-mode, display-name, deletion-delay, invitation-name, shared-spaces, share-links, member-proof, doc-delete, media-delete, socket, key-fence, web]]
                   maxUploadBytes: { type: integer }
                   accountDeletionDays:
                     type: integer
@@ -598,6 +624,50 @@ paths:
             With `collab`, `event: invitations` (empty data) when the user's invitations changed: read `/api/v1/invitations` again.
           content: { text/event-stream: {} }
         "401": { description: No valid access token, or a ticket that is unknown, used, expired or of a sign-in that ended. }
+  /api/v1/socket:
+    get:
+      summary: Follow documents over a WebSocket (feature `socket`)
+      description: |
+        Opens like `/api/v1/events`, with the access token or a ticket, and replaces that stream: nothing is sent while
+        nothing changes, and a small update comes with the message that tells of it, so the app needs no request.
+
+        Every message is binary and written as [lib0](https://github.com/dmonad/lib0) does, the encoding library of Yjs:
+        a number is an unsigned varint, a name (a document id or a user name) is its length as such a number, then its
+        UTF-8 bytes, at most 100 from the app. A message starts with a number that says what it is; "bytes" is the rest
+        of the message. Both sides ignore kinds they do not know.
+
+        From the server:
+        - `0` name: the connection is open; the name is its id. An app that sends the id as `X-Socket` with an upload is
+          not told of that upload on this connection. `0` alone, every 25 seconds: the connection is alive.
+        - `1` name, number, bytes: an update of the document, its number and the update as uploaded. The bytes are
+          missing for an update larger than 16 KiB. The numbers of a document have no gaps: an app that has all up to
+          the one before takes the update, any other reads `/api/v1/docs/{doc}/updates?after=`.
+        - `2` name: something else about the document changed: its members, keys or owner, or it is gone. Everyone who is
+          or was a member until then is told.
+        - `3` name, name, bytes: presence of another member: the document, the user and what they sent.
+        - `4`: the user's invitations changed.
+        - `5`: the connection was too slow and messages were dropped: read everything again.
+        - `6` number: the list of open spaces with this number is in effect: no update of these spaces is missed from
+          here on, so what is read after it is complete. A list that is too long or broken gets no answer and changes
+          nothing.
+
+        From the app:
+        - `1` number, names: the shared spaces (`s-` documents) that are open in the app now, at most 200. It replaces
+          the list sent before, and the server answers with `6` and the number, which the app chooses. Kinds `1` and `3`
+          come for these only; other documents need no entry.
+        - `2` name, bytes: presence for a document, as in `POST /api/v1/docs/{doc}/presence`, with the same limits. What
+          is over a limit is dropped without an answer.
+
+        The socket closes within a minute after its sign-in ends.
+      security:
+        - bearer: []
+        - {}
+      parameters:
+        - { name: ticket, in: query, required: false, schema: { type: string }, description: "A ticket from `/api/v1/events/ticket`, used instead of the Authorization header. It works once." }
+      responses:
+        "101": { description: The connection is a WebSocket now. }
+        "401": { description: No valid access token, or a ticket that is unknown, used, expired or of a sign-in that ended. }
+        "426": { description: The request does not ask for a WebSocket. }
   /api/v1/events/ticket:
     post:
       summary: A ticket to open the event stream without the Authorization header (feature `events-ticket`)
@@ -662,12 +732,17 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
     post:
       summary: Append an update; the document is created as the caller's when they have none of that id
+      parameters:
+        - { name: X-Socket, in: header, required: false, schema: { type: string }, description: "The id of the app's open `/api/v1/socket`, which is then not told of this update (feature `socket`)." }
+        - { $ref: "#/components/parameters/xKey" }
       requestBody: { content: { application/octet-stream: {} } }
       responses:
         "200": { description: The update's number, content: { application/json: { schema: { type: object, properties: { seq: { type: integer } } } } } }
+        "400": { description: "The body is empty, or `X-Key` is malformed (feature `key-fence`)." }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { description: The shared space was deleted or the caller is no longer a member; it is not created again. }
         "408": { $ref: "#/components/responses/TooSlow" }
+        "409": { $ref: "#/components/responses/KeyOutdated" }
         "413": { description: Larger than the server allows for one upload. }
         "429": { $ref: "#/components/responses/TooManyWrites" }
         "507": { description: The storage of the document's owner is full. }
@@ -700,13 +775,14 @@ paths:
       parameters:
         - { name: upto, in: query, required: true, schema: { type: integer } }
         - { name: X-Seq, in: header, required: false, schema: { type: integer, minimum: 1 }, description: The last update the app had read; at least `upto`. }
+        - { $ref: "#/components/parameters/xKey" }
       requestBody: { content: { application/octet-stream: {} } }
       responses:
         "204": { description: Replaced; the snapshot has the number `upto`. }
-        "400": { description: "`upto` or `X-Seq` is not the number of an update the document has." }
+        "400": { description: "`upto` or `X-Seq` is not the number of an update the document has, or `X-Key` is malformed (feature `key-fence`)." }
         "403": { $ref: "#/components/responses/Forbidden" }
         "408": { $ref: "#/components/responses/TooSlow" }
-        "409": { description: "`X-Seq` is lower than `upto`: the snapshot would replace updates the app has not read." }
+        "409": { description: "`X-Seq` is lower than `upto` (the snapshot would replace updates the app has not read) or, with `key-fence`, `X-Key` names a key that is not the current one; `code` tells the reasons apart (`key-outdated` for the key)." }
   /api/v1/docs/{doc}/presence:
     parameters:
       - { $ref: "#/components/parameters/doc" }
@@ -753,11 +829,15 @@ paths:
         against the bytes: it stores ciphertext. Any member who may write can store other bytes under an id, and a
         later upload of the real image under that id changes nothing. The app checks the hash after decrypting; on a
         mismatch it does not keep the image and goes on waiting for it, so such an image stays missing.
+      parameters:
+        - { $ref: "#/components/parameters/xKey" }
       requestBody: { content: { application/octet-stream: {} } }
       responses:
         "204": { description: Stored }
+        "400": { description: "The body is empty, or `X-Key` is malformed (feature `key-fence`)." }
         "403": { $ref: "#/components/responses/Forbidden" }
         "408": { $ref: "#/components/responses/TooSlow" }
+        "409": { $ref: "#/components/responses/KeyOutdated" }
         "413": { description: Larger than the server allows for one upload. }
         "429": { $ref: "#/components/responses/TooManyWrites" }
         "507": { description: The storage of the document's owner is full. }
@@ -778,7 +858,7 @@ paths:
     parameters:
       - { $ref: "#/components/parameters/doc" }
     get:
-      summary: The caller's copies of the document's keys, the newest first (the one to write with)
+      summary: The caller's copies of the document's keys, the current one first (the one to write with), then the newest first
       responses:
         "200": { description: The keys, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/WrappedKey" } } } } }
   /api/v1/docs/{doc}/keys/{key}:
@@ -787,7 +867,12 @@ paths:
       - { name: key, in: path, required: true, schema: { type: string, pattern: "^[0-9a-f]{8,64}$" } }
     put:
       summary: Store a key of the document, wrapped for members
-      description: "The body maps user names to the wrapped key (base64). A member stores their own copy; only the owner stores copies for others, e.g. a new key after ending a share. A key the owner did not have yet deletes the document's share links, which lack it (feature `share-links`): make new ones after it."
+      description: |
+        The body maps user names to the wrapped key (base64). A member stores their own copy; only the owner stores
+        copies for others, e.g. a new key after ending a share. A key the owner did not have yet deletes the
+        document's share links, which lack it (feature `share-links`): make new ones after it. With `key-fence`, a
+        key new to the owner, their own copy included, becomes the current one unless it is older than that, and
+        uploads that name another key fail with 409.
       requestBody: { content: { application/json: { schema: { type: object, additionalProperties: { type: string } } } } }
       responses:
         "204": { description: Stored }
@@ -1019,8 +1104,9 @@ paths:
       summary: The page a share link opens in a browser (feature `share-links`)
       security: []
       description: |
-        Says how to join in the app, with this server's address, and how to get an account here. It has no script and
-        says nothing about whether the link works. The secret is after the `#`, which a browser does not send.
+        Opens the app with `brainspace://join?link=<the whole link, encoded>` on a Mac, copies the link elsewhere, and says
+        how to get an account here. It says nothing about whether the link works. The secret is after the `#`, which a
+        browser does not send; the page's script (`/assets/join.js`) reads it, sends it nowhere, and the page's policy blocks connections.
       responses:
         "200": { description: The page }
         "404": { description: The address has no complete link id. }

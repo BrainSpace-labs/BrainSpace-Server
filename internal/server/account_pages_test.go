@@ -243,10 +243,10 @@ func TestTheAccountDecksPage(t *testing.T) {
 			bobCSRF := formValue(bobPage, "csrf")
 
 			status, page := get(t, adaWindow, f.server.URL+"/account/decks")
-			if status != 200 || !strings.Contains(page, deck) || !strings.Contains(page, "owner: ada") || !strings.Contains(page, "bob") || !strings.Contains(page, "End sharing") {
+			if status != 200 || !strings.Contains(page, deck) || !strings.Contains(page, "your own") || !strings.Contains(page, "bob") || !strings.Contains(page, "End sharing") {
 				t.Fatalf("ada's decks page: %d\n%s", status, page)
 			}
-			if _, page := get(t, bobWindow, f.server.URL+"/account/decks"); !strings.Contains(page, deck) || !strings.Contains(page, "owner: ada") ||
+			if _, page := get(t, bobWindow, f.server.URL+"/account/decks"); !strings.Contains(page, deck) || !strings.Contains(page, "by ada") ||
 				!strings.Contains(page, "Leave this deck") || strings.Contains(page, "End sharing") {
 				t.Fatal("bob's decks page")
 			}

@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/BrainSpace-app/BrainSpace-Server/internal/store"
+	"time"
 )
 
 // The API the apps sync through. Everything a document holds is encrypted by the apps: updates, snapshots, images
@@ -261,10 +262,20 @@ func storageFull(w http.ResponseWriter) {
 	fail(w, http.StatusInsufficientStorage, "the storage of this document's owner is full")
 }
 
-func (s *Server) changed(r *http.Request, doc *store.Doc) {
-	if ids, err := s.store.MemberIDs(r.Context(), doc); err == nil {
-		s.hub.tell(ids, doc.ID)
+// changed tells the document's members, and those who were members until now, that something about it changed.
+func (s *Server) changed(ctx context.Context, doc *store.Doc, former ...int64) {
+	s.hub.tell(append(s.membersToTell(ctx, doc), former...), doc.ID)
+}
+
+// membersToTell reads the members also when the request that made the change was cancelled meanwhile.
+func (s *Server) membersToTell(ctx context.Context, doc *store.Doc) []int64 {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	ids, err := s.store.MemberIDs(ctx, doc)
+	if err != nil {
+		s.log.Error("the members of a changed document are not told", "doc", doc.ID, "err", err)
 	}
+	return ids
 }
 
 func (s *Server) listDocs(w http.ResponseWriter, r *http.Request, user *store.User) {
@@ -314,9 +325,36 @@ func (s *Server) getUpdates(w http.ResponseWriter, r *http.Request, user *store.
 	}
 }
 
+// sealedWith reads X-Key, the id of the key an upload is sealed with; it answers itself when that is not one. Apps from
+// before X-Key send none, and their uploads are not checked.
+func sealedWith(w http.ResponseWriter, r *http.Request) (string, bool) {
+	keyID := r.Header.Get("X-Key")
+	if keyID != "" && !keyPattern.MatchString(keyID) {
+		fail(w, http.StatusBadRequest, "X-Key must be the id of a key")
+		return "", false
+	}
+	return keyID, true
+}
+
+// keyIsCurrent refuses an upload under an outdated key before its body is read; the store checks again as it stores.
+func (s *Server) keyIsCurrent(w http.ResponseWriter, r *http.Request, doc *store.Doc, keyID string) bool {
+	if err := s.store.CheckKey(r.Context(), doc, keyID); err != nil {
+		s.failStore(w, err)
+		return false
+	}
+	return true
+}
+
 func (s *Server) postUpdate(w http.ResponseWriter, r *http.Request, user *store.User) {
+	keyID, ok := sealedWith(w, r)
+	if !ok {
+		return
+	}
 	doc := s.writable(w, r, user, true)
 	if doc == nil {
+		return
+	}
+	if !s.keyIsCurrent(w, r, doc, keyID) {
 		return
 	}
 	if r.ContentLength > s.cfg.MaxUploadBytes {
@@ -339,24 +377,31 @@ func (s *Server) postUpdate(w http.ResponseWriter, r *http.Request, user *store.
 	if !s.room(w, r, doc, int64(len(data))) || !allowance.takeUpTo(w, int64(len(data))) {
 		return
 	}
-	seq, err := s.store.AddUpdate(r.Context(), doc, data, s.cfg.QuotaBytes)
+	seq, err := s.store.AddUpdate(r.Context(), doc, keyID, data, s.cfg.QuotaBytes)
 	if err != nil {
 		s.failStore(w, err)
 		return
 	}
 	allowance.keep()
-	s.changed(r, doc)
+	s.hub.updated(s.membersToTell(r.Context(), doc), doc.ID, r.Header.Get("X-Socket"), seq, data)
 	writeJSON(w, http.StatusOK, map[string]int64{"seq": seq})
 }
 
 // putSnapshot replaces the updates up to a number. Only the owner may: it deletes what everyone wrote.
 func (s *Server) putSnapshot(w http.ResponseWriter, r *http.Request, user *store.User) {
+	keyID, ok := sealedWith(w, r)
+	if !ok {
+		return
+	}
 	doc := s.doc(w, r, user, false)
 	if doc == nil {
 		return
 	}
 	if doc.Role != "owner" {
 		fail(w, http.StatusForbidden, "only the owner of a document replaces its updates by a snapshot")
+		return
+	}
+	if !s.keyIsCurrent(w, r, doc, keyID) {
 		return
 	}
 	upto, err := strconv.ParseInt(r.URL.Query().Get("upto"), 10, 64)
@@ -382,7 +427,7 @@ func (s *Server) putSnapshot(w http.ResponseWriter, r *http.Request, user *store
 		fail(w, http.StatusBadRequest, "empty")
 		return
 	}
-	if err := s.store.Snapshot(r.Context(), doc, upto, data, s.cfg.QuotaBytes); err != nil {
+	if err := s.store.Snapshot(r.Context(), doc, keyID, upto, data, s.cfg.QuotaBytes); err != nil {
 		s.failStore(w, err)
 		return
 	}
@@ -441,7 +486,7 @@ func (s *Server) deleteUpdate(w http.ResponseWriter, r *http.Request, user *stor
 		s.failStore(w, err)
 		return
 	}
-	s.changed(r, doc)
+	s.changed(r.Context(), doc)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -575,8 +620,15 @@ func (s *Server) putMedia(w http.ResponseWriter, r *http.Request, user *store.Us
 		fail(w, http.StatusBadRequest, "not an image id")
 		return
 	}
+	keyID, ok := sealedWith(w, r)
+	if !ok {
+		return
+	}
 	doc := s.writable(w, r, user, true)
 	if doc == nil {
+		return
+	}
+	if !s.keyIsCurrent(w, r, doc, keyID) {
 		return
 	}
 	if have, err := s.store.HasMedia(r.Context(), doc.PK, id); err != nil || have {
@@ -624,7 +676,7 @@ func (s *Server) putMedia(w http.ResponseWriter, r *http.Request, user *store.Us
 	if !allowance.takeUpTo(w, size) {
 		return
 	}
-	added, err := s.place(r.Context(), doc, id, temporary, size)
+	added, err := s.place(r.Context(), doc, keyID, id, temporary, size)
 	if err != nil {
 		s.failStore(w, err)
 		return
@@ -638,16 +690,19 @@ func (s *Server) putMedia(w http.ResponseWriter, r *http.Request, user *store.Us
 // place moves an uploaded image into its path and notes it; a failed one leaves no file the database does not list.
 // Uploads of one image take turns, so one that fails never removes the file a parallel one is about to note, and one
 // that comes second never replaces the file the first one noted.
-func (s *Server) place(ctx context.Context, doc *store.Doc, id, temporary string, size int64) (bool, error) {
+func (s *Server) place(ctx context.Context, doc *store.Doc, keyID, id, temporary string, size int64) (bool, error) {
 	path := s.mediaPath(doc, id)
 	defer s.placing.lock(path)()
+	if err := s.store.CheckKey(ctx, doc, keyID); err != nil {
+		return false, err
+	}
 	if have, err := s.store.HasMedia(ctx, doc.PK, id); err != nil || have {
 		return false, err
 	}
 	if err := os.Rename(temporary, path); err != nil {
 		return false, s.orGone(ctx, doc, err)
 	}
-	added, err := s.store.AddMedia(ctx, doc, id, size, s.cfg.QuotaBytes)
+	added, err := s.store.AddMedia(ctx, doc, keyID, id, size, s.cfg.QuotaBytes)
 	if err != nil {
 		s.dropUnlisted(ctx, doc, path)
 	}
@@ -846,7 +901,7 @@ func (s *Server) putDocKey(w http.ResponseWriter, r *http.Request, user *store.U
 		s.failStore(w, err)
 		return
 	}
-	s.changed(r, doc)
+	s.changed(r.Context(), doc)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -1043,7 +1098,7 @@ func (s *Server) putMember(w http.ResponseWriter, r *http.Request, user *store.U
 	} else {
 		s.auditInfo(r.Context(), "role changed", "owner", user.Name, "doc", doc.ID, "member", other.Name, "role", body.Role)
 	}
-	s.hub.tell([]int64{other.ID}, doc.ID)
+	s.changed(r.Context(), doc)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -1086,7 +1141,7 @@ func (s *Server) endSharing(ctx context.Context, doc *store.Doc, caller *store.U
 		return err
 	}
 	s.auditInfo(ctx, "sharing ended", "doc", doc.ID, "owner", doc.Owner, "member", other.Name, "by", caller.Name)
-	s.hub.tell([]int64{other.ID}, doc.ID)
+	s.changed(ctx, doc, other.ID)
 	s.hub.invited(other.ID) // an open offer to take the deck over may have ended with it
 	return nil
 }
@@ -1128,7 +1183,7 @@ func (s *Server) invite(w http.ResponseWriter, r *http.Request, user *store.User
 		return
 	}
 	if !invited {
-		s.hub.tell([]int64{other.ID}, doc.ID)
+		s.changed(r.Context(), doc)
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
@@ -1199,8 +1254,10 @@ func (s *Server) acceptInvitation(w http.ResponseWriter, r *http.Request, user *
 		s.failStore(w, err)
 		return
 	}
-	if doc, err := s.store.Doc(r.Context(), user.ID, i.DocID); err == nil {
-		s.changed(r, doc)
+	if doc, err := s.store.Doc(context.WithoutCancel(r.Context()), user.ID, i.DocID); err == nil {
+		s.changed(r.Context(), doc)
+	} else {
+		s.log.Error("telling the members of an accepted invitation", "error", err)
 	}
 	if i.Role == "owner" {
 		s.auditInfo(r.Context(), "ownership transferred", "doc", i.DocID, "from", i.Owner, "to", user.Name)

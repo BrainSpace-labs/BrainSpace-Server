@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"time"
 
@@ -21,15 +22,15 @@ import (
 
 var _ = must(pages.Parse(`
 {{define "accountDelete"}}{{template "head" .}}
-<div {{card "header"}}><h1 {{card "title"}}>Delete your account</h1><p {{card "description" "host"}}>{{.Name}} on {{.Host}}</p></div>
+<div {{card "header" "head"}}><span class="mark">{{icon "trash-2"}}</span><h1 {{card "title"}}>Delete your account</h1><p {{card "description" "host"}}>{{.Name}} on {{.Host}}</p></div>
 <div {{card "content" "body"}}>
 {{template "error" .Error}}
 {{if .HasPassword}}
 <p>This deletes the account, every deck it owns with all their updates and images, and ends every sign-in of it, in
 the apps and here. {{if .DeletionWait}}Once the password is right, the account is signed out everywhere and deleted
 for good after {{.DeletionWait}}; until then, sign in on this page again to keep it.{{else}}The account is deleted as
-soon as the password is right.{{end}} Wrong passwords are counted as at sign-in, with a wait after too many.</p>
-{{if .Shared}}<div {{alert "destructive"}}><div {{alertDescription}}><p>These decks and spaces of yours are shared with others and are deleted for
+soon as the password is right.{{end}}</p>
+{{if .Shared}}<div {{alert "destructive"}}>{{icon "circle-alert"}}<div {{alertDescription}}><p>These decks and spaces of yours are shared with others and are deleted for
 them too:</p><ul>{{range .Shared}}<li>{{.}}</li>{{end}}</ul><p>To keep one for them, hand it over to a member with
 write first.</p></div></div>{{end}}
 <form method="post" action="/account/delete" class="form-grid">
@@ -38,7 +39,7 @@ write first.</p></div></div>{{end}}
   <button {{button "destructive" "default"}}>Delete the account</button>
 </form>
 {{else}}
-<div {{alert "default"}}><div {{alertDescription}}><p>This account signs in through a provider and has no password here. Set one first,
+<div {{alert "default"}}>{{icon "info"}}<div {{alertDescription}}><p>This account signs in through a provider and has no password here. Set one first,
 in an app or on the account page, to delete the account.</p></div></div>
 {{end}}
 <p class="muted small">The account password is not the sync password that encrypts the decks.</p>
@@ -47,16 +48,16 @@ in an app or on the account page, to delete the account.</p></div></div>
 
 var _ = must(pages.Parse(`
 {{define "accountDeleting"}}{{template "head" .}}
-<div {{card "header"}}><h1 {{card "title"}}>Your account is to be deleted</h1><p {{card "description" "host"}}>{{.Name}} on {{.Host}}</p></div>
+<div {{card "header" "head"}}><span class="mark">{{icon "hourglass"}}</span><h1 {{card "title"}}>Your account is to be deleted</h1><p {{card "description" "host"}}>{{.Name}} on {{.Host}}</p></div>
 <div {{card "content" "body"}}>
 {{template "error" .Error}}
 <p>This account was deleted on its account page or in an app. It is deleted for good, with every deck it owns, on
 {{.DeleteAt}}. Until then it cannot sign in to the apps.</p>
-<form method="post" action="/account/keep" class="row">
+<form method="post" action="/account/keep">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <button {{button "default" "default"}}>Keep the account</button>
 </form>
-<form method="post" action="/account/logout" class="row">
+<form method="post" action="/account/logout">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <button {{button "outline" "default"}} name="at" value="">Sign out</button>
 </form>
@@ -319,7 +320,7 @@ func (s *Server) accountDelete(w http.ResponseWriter, r *http.Request) {
 		}
 		http.SetCookie(w, &http.Cookie{Name: accountCookie, Path: "/", MaxAge: -1})
 		if at.IsZero() {
-			http.Redirect(w, r, "/account/signed-out", http.StatusSeeOther)
+			s.message(w, http.StatusOK, "Account deleted", "Your account and the decks it owned are deleted.")
 			return
 		}
 		s.message(w, http.StatusOK, "Account to be deleted", "You are signed out everywhere. The account is deleted for good on "+
@@ -419,13 +420,14 @@ func (s *Server) deleteDueAccounts(ctx context.Context) {
 		return
 	}
 	for _, user := range due {
+		joined := s.docsOfOthers(ctx, user)
 		docs, err := removeAccount(ctx, s.store, s.cfg.DataDir, func() ([]store.DeletedDoc, error) {
 			return s.store.DeleteDueUser(ctx, user.ID, time.Now())
 		})
 		if errors.Is(err, store.ErrNotFound) {
 			continue // kept or deleted meanwhile
 		}
-		if err := s.deleted(ctx, user, docs, err); err != nil {
+		if err := s.deleted(ctx, user, joined, docs, err); err != nil {
 			s.log.Error("an account due for deletion was not deleted; trying again later", "user", user.Name, "err", err)
 			continue
 		}
@@ -437,12 +439,23 @@ func (s *Server) deleteDueAccounts(ctx context.Context) {
 // decks, and tells their apps; the account's sign-ins end with its row (ON DELETE CASCADE). Images left on disk do
 // not fail it, since the account is gone by then: they stay noted in the database and are removed later.
 func (s *Server) deleteTheAccount(ctx context.Context, user *store.User) error {
+	joined := s.docsOfOthers(ctx, user)
 	docs, err := DeleteAccount(ctx, s.store, s.cfg.DataDir, user.ID)
-	return s.deleted(ctx, user, docs, err)
+	return s.deleted(ctx, user, joined, docs, err)
 }
 
-// deleted tells the members of the deleted account's documents that they are gone, and logs images left on the disk.
-func (s *Server) deleted(ctx context.Context, user *store.User, docs []store.DeletedDoc, err error) error {
+// docsOfOthers lists the documents of others that the user is a member of.
+func (s *Server) docsOfOthers(ctx context.Context, user *store.User) []*store.Doc {
+	docs, err := s.store.Docs(ctx, user.ID)
+	if err != nil {
+		s.log.Error("the members of a deleted account's shared documents are not told", "user", user.Name, "err", err)
+	}
+	return slices.DeleteFunc(docs, func(doc *store.Doc) bool { return doc.Role == "owner" })
+}
+
+// deleted tells the members of the deleted account's documents that they are gone, and those of the documents it had
+// joined that it left, and logs images left on the disk.
+func (s *Server) deleted(ctx context.Context, user *store.User, joined []*store.Doc, docs []store.DeletedDoc, err error) error {
 	if docs == nil && err != nil {
 		return err
 	}
@@ -454,6 +467,9 @@ func (s *Server) deleted(ctx context.Context, user *store.User, docs []store.Del
 		for _, id := range d.Invited {
 			s.hub.invited(id)
 		}
+	}
+	for _, doc := range joined {
+		s.changed(ctx, doc)
 	}
 	if err != nil {
 		s.log.Error("images of a deleted account are left on the disk; they are noted in media_cleanup and removed later",

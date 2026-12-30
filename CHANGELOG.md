@@ -1,7 +1,13 @@
 # Changelog
 
-## 0.4.0 (2026-12-27)
+## 0.4.0 (2026-12-30)
 
+- A WebSocket (feature `socket`, `/api/v1/socket`) pushes small updates themselves, tells of a shared space's updates only
+  while the app has it open, does not tell a connection of its own uploads, and carries presence. The event stream stays for
+  older apps. A reverse proxy has to pass WebSockets on; Caddy does so by itself. The nginx example
+  in the guide now also passes the client's address on and allows uploads over 1 MB.
+- All members of a document are told when someone joins, leaves, is removed or gets another role, also when an account is
+  deleted; before, only the affected user was.
 - Shared spaces (feature `shared-spaces`): documents named `s-<uuid>` are accepted wherever `d-<uuid>` is.
 - Share links (feature `share-links`): the owner of a document makes links that let people with an account join it, with
   a role, an optional end and a number of uses (`/api/v1/docs/{doc}/links`, `/api/v1/links/{id}`), and `/join/{id}` tells
@@ -17,7 +23,21 @@
   space that was deleted, or was removed from it, does not create it again with a late upload: the server answers 404.
 - Looking up someone the account already shares a document with no longer counts towards the limit on lookups, so the
   app can renew the keys and proofs of a large space at once.
-- `modernc.org/sqlite` 1.64.0.
+- The administration page at `/admin` has the look of the app's settings, with icons and the sidebar of the account
+  site: the storage used, accounts, administrators and blocked or waiting accounts at the top; a list of the accounts
+  with a bar of the storage used against the quota, largest first (`?sort=name` and `?sort=sign-in` change the order, which stays after an action);
+  the actions of an account in a menu; and a card each for invite links, adding an account, settings and the audit
+  log. Without JavaScript, as before.
+- The administration page stays on the page of the audit log it was on after an action, also when what was entered is
+  refused.
+- The account and administration pages use the full width of the window, with the account and a sign-out button in a
+  bar on top.
+- Signing out of the account page leads straight to the sign-in page instead of a "Signed out" page, also after
+  signing out at a provider. Deleting an account at once ends at a page that says so.
+- The sign-in, account and invite pages take over the app's current colors and type and have icons too; the storage
+  page shows a bar. The icons are lucide's, with their license in `/licenses/third-party/lucide` of the image.
+- The page of a share link (`/join/{id}`) is new: an animated scene, far less text, and a button that opens the app
+  with the link on a Mac, or copies the link elsewhere. It is the only page with a script, which sends the secret nowhere.
 - An upload to a document that is being deleted gets 404 instead of 500, and cannot deadlock with the deletion on
   Postgres.
 - The owner of a deck deletes a stored image (feature `media-delete`): `DELETE /api/v1/docs/{doc}/media/{id}` removes
@@ -25,6 +45,19 @@
   under the old key. Members get 403; an image that is not there answers 204, so a retry is safe.
   A file that cannot be removed at once is noted in the new table `media_file_cleanup`; the server tries again at its
   start and every hour until the file is gone.
+- Signing in through a provider reads the claims that the identity token lacks from the provider's userinfo endpoint, so
+  Zitadel's email addresses arrive with its default settings. When that fails and a missing claim decides about access,
+  the role or the quota, or a new account would have no user name, the sign-in fails.
+- `required_claim` and `admin_claim` match the roles of Zitadel (`urn:zitadel:iam:org:project:roles`).
+- A new account made through a provider takes the provider's `name` as its display name.
+- Uploads may carry `X-Key` (feature `key-fence`), the id of the document key the body is sealed with. Once the owner
+  has stored a newer key, an upload that names any other key gets 409 with `code` `key-outdated` and nothing is
+  stored; the app reads the keys again and seals the content again under the current one. So a device that has not
+  picked up the new key after a member was removed stores nothing more that they could read. Without the header, as
+  from older apps, an upload is not checked.
+- A negative or unreadable `before` in the address of the administration page shows the newest page of the audit log
+  as such.
+- `modernc.org/sqlite` 1.64.0.
 
 ## 0.3.0 (2026-12-02)
 

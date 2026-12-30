@@ -20,7 +20,7 @@
   font-size: .875rem;
   font-weight: 500;
   white-space: nowrap;
-  transition: all .15s;
+  transition: color .15s, background-color .15s, border-color .15s, box-shadow .15s, opacity .15s;
   outline: none;
   &:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 50%, transparent); }
   &:disabled { pointer-events: none; opacity: 0.5; }
@@ -37,7 +37,7 @@
 
 .variant-destructive {
   background-color: var(--again);
-  color: white;
+  color: var(--on-rating);
   &:hover { background-color: color-mix(in srgb, var(--again) 90%, transparent); }
 }
 
