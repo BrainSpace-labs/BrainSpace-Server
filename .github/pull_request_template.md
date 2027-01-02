@@ -12,6 +12,5 @@
 ## Verification
 
 <!-- The checks you ran for the changed behavior and what you saw. "Tests pass" alone is not enough. State anything
-you could not check, for example Postgres or the Docker image. -->
-
-<!-- If an agent did the work, end with its model and harness. -->
+you could not check, for example Postgres or the Docker image. For a change to a page, add before and after screenshots,
+and a short recording when timing or motion matters. Upload them to GitHub, never commit them. -->

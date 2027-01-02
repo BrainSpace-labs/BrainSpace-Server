@@ -5,6 +5,14 @@
 BrainSpace's sync server (Go): sync and sharing for the BrainSpace app (github.com/BrainSpace-labs/BrainSpace),
 end-to-end encrypted. See `README.md` and `docs/self-hosting.md`.
 
+## Skills
+
+Skills for every agent live in `.agents/skills/<name>/SKILL.md`. If your harness does not load skills from there (for
+example Claude Code, which looks in `.claude/skills/`), read the matching `SKILL.md` and follow it when a task fits
+its description:
+
+- `issue-to-pr`: turn a GitHub issue (bug or feature request) into a draft pull request.
+
 ## Working on this repository
 
 - Never commit to `main` directly. Every change goes on its own branch (e.g. `fix/token-reuse`) and into `main`
